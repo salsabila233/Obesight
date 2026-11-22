@@ -497,16 +497,15 @@ class AdminReportPdfService {
       reportData.startDate,
       reportData.endDate,
     );
-    final printedDateStr = AdminReportService.formatIndonesianDateWithDay(config.printedDate ?? DateTime.now());
+    final printDate = config.printedDate ?? DateTime.now();
+    final printedDateStr = _formatIndonesianDate(printDate);
+    final printedDateWithDayStr = _formatIndonesianDateWithDay(printDate);
 
     final selected = config.selectedSections;
     final hasPengguna = selected.contains(ReportSection.dataPengguna);
     final hasImt = selected.contains(ReportSection.dataImt);
     final hasSkrining = selected.contains(ReportSection.hasilSkrining);
     final hasTren = selected.contains(ReportSection.trenAktivitas);
-    final hasAktivitas = selected.contains(ReportSection.aktivitasFisik);
-    final hasNutrisi = selected.contains(ReportSection.makananMinuman);
-    final hasTidur = selected.contains(ReportSection.polaTidur);
     final hasAnalisis = selected.contains(ReportSection.analisisKesimpulan);
 
     // Nomor urut bagian laporan dinamis tanpa loncatan
@@ -573,11 +572,8 @@ class AdminReportPdfService {
                 1: pw.FlexColumnWidth(3),
               },
               children: [
-                _buildTableRow(['Nama laporan', 'Laporan Internal ObeSight']),
                 _buildTableRow(['Periode', '$periodRangeFormatted (${reportData.daysCount} hari)']),
                 _buildTableRow(['Tanggal cetak', printedDateStr]),
-                _buildTableRow(['Dicetak oleh', adminName ?? 'Admin ObeSight']),
-                _buildTableRow(['Sumber data', 'Cloud Firestore']),
               ],
             ),
           );
@@ -798,17 +794,30 @@ class AdminReportPdfService {
             );
             items.add(pw.SizedBox(height: 4));
             items.add(
-              _buildRiskStackedBar(
+              _buildRiskBarChart(
                 rendah: reportData.riskCounts['Rendah'] ?? 0,
+                pctRendah: reportData.riskPercentages['Rendah'] ?? 0,
                 sedang: reportData.riskCounts['Sedang'] ?? 0,
+                pctSedang: reportData.riskPercentages['Sedang'] ?? 0,
                 tinggi: reportData.riskCounts['Tinggi'] ?? 0,
+                pctTinggi: reportData.riskPercentages['Tinggi'] ?? 0,
                 perluGizi: reportData.riskCounts['Perlu perhatian gizi'] ?? 0,
+                pctPerluGizi: reportData.riskPercentages['Perlu perhatian gizi'] ?? 0,
               ),
             );
-            items.add(pw.SizedBox(height: 3));
+            items.add(pw.SizedBox(height: 5));
+            final rCount = reportData.riskCounts['Rendah'] ?? 0;
+            final rPct = AdminReportService.formatPercentage(reportData.riskPercentages['Rendah'] ?? 0);
+            final sCount = reportData.riskCounts['Sedang'] ?? 0;
+            final sPct = AdminReportService.formatPercentage(reportData.riskPercentages['Sedang'] ?? 0);
+            final tCount = reportData.riskCounts['Tinggi'] ?? 0;
+            final tPct = AdminReportService.formatPercentage(reportData.riskPercentages['Tinggi'] ?? 0);
+            final gCount = reportData.riskCounts['Perlu perhatian gizi'] ?? 0;
+            final gPct = AdminReportService.formatPercentage(reportData.riskPercentages['Perlu perhatian gizi'] ?? 0);
+
             items.add(
               pw.Text(
-                'Risiko rendah ${reportData.riskCounts['Rendah'] ?? 0} (${AdminReportService.formatPercentage(reportData.riskPercentages['Rendah'] ?? 0)}) · sedang ${reportData.riskCounts['Sedang'] ?? 0} (${AdminReportService.formatPercentage(reportData.riskPercentages['Sedang'] ?? 0)}) · tinggi ${reportData.riskCounts['Tinggi'] ?? 0} (${AdminReportService.formatPercentage(reportData.riskPercentages['Tinggi'] ?? 0)}).',
+                'Risiko rendah $rCount ($rPct) · sedang $sCount ($sPct) · tinggi $tCount ($tPct) · perlu perhatian gizi $gCount ($gPct).',
                 style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
               ),
             );
@@ -886,109 +895,7 @@ class AdminReportPdfService {
           }
 
           // ----------------------------------------------------
-          // 11. Aktivitas fisik (ReportSection.aktivitasFisik)
-          // ----------------------------------------------------
-          if (hasAktivitas) {
-            items.add(
-              _buildInternalSectionHeader('${partNumber++}. Aktivitas fisik'),
-            );
-            items.add(pw.SizedBox(height: 4));
-            if (reportData.hasPhysicalActivityData) {
-              items.add(
-                pw.Table(
-                  border: pw.TableBorder.all(color: borderColor, width: 0.8),
-                  columnWidths: const {
-                    0: pw.FlexColumnWidth(3),
-                    1: pw.FlexColumnWidth(2),
-                  },
-                  children: [
-                    _buildTableRow(['Pengguna yang mencatat aktivitas', '${reportData.physicalActivityUsersCount}'], isRightAlign: true),
-                    _buildTableRow(['Total durasi aktivitas', '${reportData.physicalActivityTotalMinutes} menit'], isRightAlign: true),
-                    _buildTableRow(['Aktivitas terbanyak', reportData.physicalActivityTopName], isRightAlign: true),
-                  ],
-                ),
-              );
-            } else {
-              items.add(
-                pw.Text('Tidak ada data pada periode ini', style: pw.TextStyle(fontSize: 8.5, color: mutedText, fontStyle: pw.FontStyle.italic)),
-              );
-            }
-            items.add(pw.SizedBox(height: 12));
-          }
-
-          // ----------------------------------------------------
-          // 12. Progress makanan dan minuman (ReportSection.makananMinuman)
-          // ----------------------------------------------------
-          if (hasNutrisi) {
-            items.add(
-              _buildInternalSectionHeader('${partNumber++}. Progress makanan dan minuman'),
-            );
-            items.add(pw.SizedBox(height: 4));
-            if (reportData.hasNutritionData) {
-              items.add(
-                pw.Table(
-                  border: pw.TableBorder.all(color: borderColor, width: 0.8),
-                  columnWidths: const {
-                    0: pw.FlexColumnWidth(3),
-                    1: pw.FlexColumnWidth(2),
-                  },
-                  children: [
-                    _buildTableRow(['Pengguna yang mencatat asupan', '${reportData.nutritionUsersCount}'], isRightAlign: true),
-                    _buildTableRow(['Rata-rata catatan makan per hari', '${reportData.nutritionAvgMealsPerDay.toStringAsFixed(1).replaceAll('.', ',')} kali'], isRightAlign: true),
-                    _buildTableRow(['Rata-rata minum per hari', '${reportData.nutritionAvgWaterGlassesPerDay.toStringAsFixed(1).replaceAll('.', ',')} gelas'], isRightAlign: true),
-                  ],
-                ),
-              );
-            } else {
-              items.add(
-                pw.Text('Tidak ada data pada periode ini', style: pw.TextStyle(fontSize: 8.5, color: mutedText, fontStyle: pw.FontStyle.italic)),
-              );
-            }
-            items.add(pw.SizedBox(height: 12));
-          }
-
-          // ----------------------------------------------------
-          // 13. Pola tidur dan istirahat (ReportSection.polaTidur)
-          // ----------------------------------------------------
-          if (hasTidur) {
-            items.add(
-              _buildInternalSectionHeader('${partNumber++}. Pola tidur dan istirahat'),
-            );
-            items.add(pw.SizedBox(height: 4));
-            if (reportData.hasSleepData) {
-              final h = reportData.sleepAvgDurationMinutes ~/ 60;
-              final m = reportData.sleepAvgDurationMinutes % 60;
-              items.add(
-                pw.Table(
-                  border: pw.TableBorder.all(color: borderColor, width: 0.8),
-                  columnWidths: const {
-                    0: pw.FlexColumnWidth(3),
-                    1: pw.FlexColumnWidth(2),
-                  },
-                  children: [
-                    _buildTableRow(['Rata-rata durasi tidur', '$h jam $m menit'], isRightAlign: true),
-                    _buildTableRow(['Pengguna tidur kurang dari 7 jam', AdminReportService.formatPercentage(reportData.sleepUnder7HoursPct)], isRightAlign: true),
-                    _buildTableRow(['Pengguna dengan pengingat istirahat aktif', '${reportData.sleepActiveRestReminderCount}'], isRightAlign: true),
-                  ],
-                ),
-              );
-            } else {
-              items.add(
-                pw.Text('Tidak ada data pada periode ini', style: pw.TextStyle(fontSize: 8.5, color: mutedText, fontStyle: pw.FontStyle.italic)),
-              );
-            }
-            items.add(pw.SizedBox(height: 2));
-            items.add(
-              pw.Text(
-                'Bagian 11 sampai 13 hanya dicetak jika datanya tersedia di Firestore.',
-                style: pw.TextStyle(fontSize: 7.5, color: mutedText, fontStyle: pw.FontStyle.italic),
-              ),
-            );
-            items.add(pw.SizedBox(height: 14));
-          }
-
-          // ----------------------------------------------------
-          // 14 & 15. Analisis, Kesimpulan, dan Rekomendasi (ReportSection.analisisKesimpulan)
+          // 11 & 12. Analisis, Kesimpulan, dan Rekomendasi (ReportSection.analisisKesimpulan)
           // ----------------------------------------------------
           if (hasAnalisis) {
             // Sintesis teks analisis otomatis berbasis angka
@@ -1066,12 +973,9 @@ class AdminReportPdfService {
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text('Dibuat di : ..........', style: const pw.TextStyle(fontSize: 9)),
-                    pw.Text('Pada tanggal : $printedDateStr', style: const pw.TextStyle(fontSize: 9)),
-                    pw.SizedBox(height: 4),
-                    pw.Text('Admin ObeSight', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
-                    pw.SizedBox(height: 30),
-                    pw.Text('(${adminName != null && adminName.isNotEmpty ? adminName : "nama admin"})', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                    pw.Text('Pada tanggal : $printedDateWithDayStr', style: const pw.TextStyle(fontSize: 9)),
+                    pw.SizedBox(height: 36),
+                    pw.Text('(Admin ObeSight)', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
                   ],
                 ),
               ),
@@ -1798,50 +1702,74 @@ class AdminReportPdfService {
     );
   }
 
-  static pw.Widget _buildRiskStackedBar({
+  static pw.Widget _buildRiskBarChart({
     required int rendah,
+    required double pctRendah,
     required int sedang,
+    required double pctSedang,
     required int tinggi,
+    required double pctTinggi,
     required int perluGizi,
+    required double pctPerluGizi,
   }) {
-    final total = rendah + sedang + tinggi + perluGizi;
-    if (total == 0) {
-      return pw.Container(
-        height: 8,
-        decoration: const pw.BoxDecoration(color: PdfColors.grey200),
-      );
-    }
+    int maxVal = [rendah, sedang, tinggi, perluGizi].reduce((a, b) => a > b ? a : b);
+    if (maxVal == 0) maxVal = 1;
 
-    return pw.ClipRRect(
-      horizontalRadius: 2,
-      verticalRadius: 2,
-      child: pw.Container(
-        height: 8,
-        child: pw.Row(
-          children: [
-            if (rendah > 0)
-              pw.Expanded(
-                flex: rendah,
-                child: pw.Container(color: colorNormal),
-              ),
-            if (sedang > 0)
-              pw.Expanded(
-                flex: sedang,
-                child: pw.Container(color: colorOverweight1),
-              ),
-            if (tinggi > 0)
-              pw.Expanded(
-                flex: tinggi,
-                child: pw.Container(color: colorObesity2),
-              ),
-            if (perluGizi > 0)
-              pw.Expanded(
-                flex: perluGizi,
-                child: pw.Container(color: colorInsufficient),
-              ),
-          ],
+    final items = [
+      (label: 'Rendah', count: rendah, pct: pctRendah, color: colorNormal),
+      (label: 'Sedang', count: sedang, pct: pctSedang, color: colorOverweight2),
+      (label: 'Tinggi', count: tinggi, pct: pctTinggi, color: colorObesity2),
+      (label: 'Perlu Gizi', count: perluGizi, pct: pctPerluGizi, color: colorInsufficient),
+    ];
+
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
+          crossAxisAlignment: pw.CrossAxisAlignment.end,
+          children: items.map((it) {
+            final isZero = it.count == 0;
+            final barH = isZero ? 3.5 : (it.count / maxVal) * 45.0;
+            final pctFormatted = AdminReportService.formatPercentage(it.pct);
+
+            return pw.Column(
+              mainAxisSize: pw.MainAxisSize.min,
+              children: [
+                pw.Text(
+                  '${it.count} ($pctFormatted)',
+                  style: pw.TextStyle(
+                    fontSize: 7.5,
+                    fontWeight: isZero ? pw.FontWeight.normal : pw.FontWeight.bold,
+                    color: isZero ? PdfColors.grey500 : darkText,
+                  ),
+                ),
+                pw.SizedBox(height: 3),
+                pw.Container(
+                  width: 52,
+                  height: barH > 3.5 ? barH : 3.5,
+                  decoration: pw.BoxDecoration(
+                    color: it.color,
+                    borderRadius: const pw.BorderRadius.vertical(
+                      top: pw.Radius.circular(3),
+                    ),
+                  ),
+                ),
+                pw.Container(
+                  width: 60,
+                  height: 0.8,
+                  color: PdfColors.grey300,
+                ),
+                pw.SizedBox(height: 4),
+                pw.Text(
+                  it.label,
+                  style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey800),
+                ),
+              ],
+            );
+          }).toList(),
         ),
-      ),
+      ],
     );
   }
 
@@ -2059,5 +1987,28 @@ class AdminReportPdfService {
       return '${start.day} $mStart - ${end.day} $mEnd ${end.year}';
     }
     return '${start.day} $mStart ${start.year} - ${end.day} $mEnd ${end.year}';
+  }
+
+  static String _formatIndonesianDate(DateTime date) {
+    const months = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    final localDt = date.isUtc ? date.add(const Duration(hours: 7)) : date;
+    return '${localDt.day} ${months[localDt.month - 1]} ${localDt.year}';
+  }
+
+  static String _formatIndonesianDateWithDay(DateTime date) {
+    const days = [
+      'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'
+    ];
+    const months = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    final localDt = date.isUtc ? date.add(const Duration(hours: 7)) : date;
+    final dayName = days[localDt.weekday - 1];
+    final monthName = months[localDt.month - 1];
+    return '$dayName, ${localDt.day} $monthName ${localDt.year}';
   }
 }
