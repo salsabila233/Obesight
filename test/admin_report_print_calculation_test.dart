@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:obesight/models/screening_history_model.dart';
 import 'package:obesight/models/user_model.dart';
 import 'package:obesight/screens/skrining/skrining_models.dart';
@@ -865,6 +866,355 @@ void main() {
         adminName: 'Admin Kosong',
       );
       expect(pdfInternal, isNotEmpty);
+    });
+  });
+
+  group('AdminReportService - Validasi Format Tanggal, Usia & Alamat Wilayah', () {
+    test('1. formatIndonesianDateWithDay menghasilkan nama hari dan format bahasa Indonesia', () {
+      final date = DateTime(2026, 11, 15);
+      final formatted = AdminReportService.formatIndonesianDateWithDay(date);
+      expect(formatted, 'Minggu, 15 November 2026');
+
+      final date2 = DateTime(2026, 10, 17);
+      expect(AdminReportService.formatIndonesianDateWithDay(date2), 'Sabtu, 17 Oktober 2026');
+    });
+
+    test('2. parseUserAddress mengurai alamat terstruktur dan teks bebas', () {
+      final userStructured = UserModel(
+        id: 'u_struct',
+        name: 'User Struct',
+        username: 'struct',
+        email: 'struct@test.com',
+        role: UserRole.user,
+        provinsi: 'Jawa Timur',
+        kabupatenKota: 'Kota Surabaya',
+        kecamatan: 'Gubeng',
+      );
+      final addr1 = AdminReportService.parseUserAddress(userStructured);
+      expect(addr1.provinsi, 'Jawa Timur');
+      expect(addr1.kabupatenKota, 'Kota Surabaya');
+      expect(addr1.kecamatan, 'Gubeng');
+
+      final userFreeText = UserModel(
+        id: 'u_free',
+        name: 'User Free',
+        username: 'free',
+        email: 'free@test.com',
+        role: UserRole.user,
+        address: 'Kec. Lowokwaru, Kota Malang, Jawa Timur',
+      );
+      final addr2 = AdminReportService.parseUserAddress(userFreeText);
+      expect(addr2.provinsi, 'Jawa Timur');
+      expect(addr2.kabupatenKota, 'Kota Malang');
+      expect(addr2.kecamatan, 'Lowokwaru');
+    });
+
+    test('3. normalizeRegionKey membersihkan prefiks kota/kabupaten/kecamatan', () {
+      expect(AdminReportService.normalizeRegionKey('Kota Surabaya'), 'surabaya');
+      expect(AdminReportService.normalizeRegionKey('Kab. Sidoarjo'), 'sidoarjo');
+      expect(AdminReportService.normalizeRegionKey('Kec. Sukolilo'), 'sukolilo');
+      expect(AdminReportService.normalizeRegionKey('  DKI Jakarta  '), 'dki jakarta');
+    });
+
+    test('4. calculateAgeAtScreening mengambil age skrining atau tanggal lahir user', () {
+      final scrWithAge = ScreeningHistoryItem(
+        id: 's_age',
+        userId: 'u1',
+        date: DateTime(2026, 11, 1),
+        bmi: 23.0,
+        risk: 'Rendah',
+        category: 'Normal Weight',
+        skriningData: SkriningData()..age = 22,
+      );
+      final user1 = UserModel(
+        id: 'u1',
+        name: 'U1',
+        username: 'u1',
+        email: 'u1@test.com',
+        role: UserRole.user,
+      );
+      expect(AdminReportService.calculateAgeAtScreening(scrWithAge, user1), 22);
+
+      final scrWithoutAge = ScreeningHistoryItem(
+        id: 's_no_age',
+        userId: 'u2',
+        date: DateTime(2026, 11, 1),
+        bmi: 23.0,
+        risk: 'Rendah',
+        category: 'Normal Weight',
+        skriningData: SkriningData(),
+      );
+      final userWithDob = UserModel(
+        id: 'u2',
+        name: 'U2',
+        username: 'u2',
+        email: 'u2@test.com',
+        role: UserRole.user,
+        dob: '2004-11-01',
+      );
+      expect(AdminReportService.calculateAgeAtScreening(scrWithoutAge, userWithDob), 22);
+    });
+  });
+
+  group('AdminReportService - Distribusi Usia & Wilayah pada Laporan Eksternal', () {
+    final refDate = DateTime(2026, 11, 15);
+
+    final user1 = UserModel(
+      id: 'p1',
+      name: 'Pasien 1',
+      username: 'p1',
+      email: 'p1@test.com',
+      gender: 'Perempuan',
+      provinsi: 'Jawa Timur',
+      kabupatenKota: 'Kota Surabaya',
+      kecamatan: 'Wonokromo',
+      dob: '2005-05-10', // Usia 21 (18-24)
+      role: UserRole.user,
+    );
+    final user2 = UserModel(
+      id: 'p2',
+      name: 'Pasien 2',
+      username: 'p2',
+      email: 'p2@test.com',
+      gender: 'Laki-laki',
+      provinsi: 'Jawa Timur',
+      kabupatenKota: 'Kota Malang',
+      kecamatan: 'Klojen',
+      dob: '1995-02-15', // Usia 31 (25-34)
+      role: UserRole.user,
+    );
+    final user3 = UserModel(
+      id: 'p3',
+      name: 'Pasien 3',
+      username: 'p3',
+      email: 'p3@test.com',
+      gender: 'Perempuan',
+      provinsi: 'Jawa Barat',
+      kabupatenKota: 'Kota Bandung',
+      kecamatan: 'Coblong',
+      dob: '1980-08-20', // Usia 46 (45-54)
+      role: UserRole.user,
+    );
+
+    final scr1 = ScreeningHistoryItem(
+      id: 's1',
+      userId: 'p1',
+      date: DateTime(2026, 11, 5),
+      bmi: 22.0,
+      risk: 'Rendah',
+      category: 'Normal Weight',
+      skriningData: SkriningData()..aiCategoryTitle = 'Normal Weight',
+    );
+    final scr2 = ScreeningHistoryItem(
+      id: 's2',
+      userId: 'p2',
+      date: DateTime(2026, 11, 6),
+      bmi: 27.5,
+      risk: 'Sedang',
+      category: 'Overweight Level 1',
+      skriningData: SkriningData()..aiCategoryTitle = 'Overweight Level 1',
+    );
+    final scr3 = ScreeningHistoryItem(
+      id: 's3',
+      userId: 'p3',
+      date: DateTime(2026, 11, 7),
+      bmi: 32.0,
+      risk: 'Tinggi',
+      category: 'Obesity Type 1',
+      skriningData: SkriningData()..aiCategoryTitle = 'Obesity Type 1',
+    );
+
+    test('1. Perhitungan 6 kelompok usia dan cross-tab kategori IMT', () {
+      final config = const ReportConfig(
+        type: ReportType.eksternal,
+        period: ReportPeriod.satuBulan,
+      );
+
+      final reportData = AdminReportService.computePrintReportData(
+        users: [user1, user2, user3],
+        allScreenings: [scr1, scr2, scr3],
+        config: config,
+        referenceDate: refDate,
+      );
+
+      expect(reportData.ageGroupRows.length, 6);
+      expect(reportData.totalScreenedPatientsWithAge, 3);
+      expect(reportData.ageExcludedCount, 0);
+
+      // Usia 18-24 (user 1: Normal Weight)
+      final row18to24 = reportData.ageGroupRows.firstWhere((r) => r.label == '18-24');
+      expect(row18to24.count, 1);
+      expect(row18to24.normalCount, 1);
+
+      // Usia 25-34 (user 2: Overweight)
+      final row25to34 = reportData.ageGroupRows.firstWhere((r) => r.label == '25-34');
+      expect(row25to34.count, 1);
+      expect(row25to34.overweightCount, 1);
+
+      // Usia 45-54 (user 3: Obesitas)
+      final row45to54 = reportData.ageGroupRows.firstWhere((r) => r.label == '45-54');
+      expect(row45to54.count, 1);
+      expect(row45to54.obesityCount, 1);
+    });
+
+    test('2. Perhitungan 6 tingkat wilayah dengan subtotal dan indentasi bertingkat', () {
+      // Test Tingkat Wilayah Provinsi-Kota
+      final configProvKota = const ReportConfig(
+        type: ReportType.eksternal,
+        period: ReportPeriod.satuBulan,
+        regionLevel: ReportRegionLevel.provinsiKota,
+      );
+
+      final reportData = AdminReportService.computePrintReportData(
+        users: [user1, user2, user3],
+        allScreenings: [scr1, scr2, scr3],
+        config: configProvKota,
+        referenceDate: refDate,
+      );
+
+      expect(reportData.hasRegionData, isTrue);
+      expect(reportData.regionRows, isNotEmpty);
+
+      // Pastikan ada baris induk provinsi (isHeader: true, indentLevel: 0) dan kota (indentLevel: 1)
+      final headerJatim = reportData.regionRows.firstWhere(
+        (r) => r.label == 'Jawa Timur',
+      );
+      expect(headerJatim.isHeader, isTrue);
+      expect(headerJatim.count, 2); // Surabaya + Malang
+
+      final childSurabaya = reportData.regionRows.firstWhere(
+        (r) => r.label == 'Kota Surabaya',
+      );
+      expect(childSurabaya.indentLevel, 1);
+      expect(childSurabaya.count, 1);
+    });
+
+    test('3. Filter provinsi menyaring distribusi usia dan wilayah dengan tepat', () {
+      final configFiltered = const ReportConfig(
+        type: ReportType.eksternal,
+        period: ReportPeriod.satuBulan,
+        filterProvince: 'Jawa Timur',
+      );
+
+      final reportData = AdminReportService.computePrintReportData(
+        users: [user1, user2, user3],
+        allScreenings: [scr1, scr2, scr3],
+        config: configFiltered,
+        referenceDate: refDate,
+      );
+
+      // Tabel 1 tetap menghitung seluruh 3 pasien
+      expect(reportData.totalScreenedPatients, 3);
+      expect(reportData.totalScreenings, 3);
+
+      // Tabel 5 (Usia) & Tabel 6 (Wilayah) hanya menghitung pasien di Jawa Timur (2 pasien)
+      expect(reportData.totalScreenedPatientsWithAge, 2);
+      expect(reportData.totalScreenedPatientsWithRegion, 2);
+      expect(reportData.filterDescription, contains('Jawa Timur'));
+    });
+
+    test('4. Ekspor PDF Laporan Eksternal lengkap dengan format dinas dan tanda tangan tunggal', () async {
+      final config = const ReportConfig(
+        type: ReportType.eksternal,
+        period: ReportPeriod.satuBulan,
+      );
+
+      final reportData = AdminReportService.computePrintReportData(
+        users: [user1, user2, user3],
+        allScreenings: [scr1, scr2, scr3],
+        config: config,
+        referenceDate: refDate,
+      );
+
+      // Verifikasi struktur dokumen sebelum render
+      final widgets = AdminReportPdfService.buildEksternalReportWidgets(
+        reportData,
+        config,
+        adminName: 'Hendra Administrator',
+      );
+
+      List<String> extractTexts(dynamic w) {
+        final res = <String>[];
+        if (w is pw.Text) {
+          res.add(w.text.toPlainText());
+        } else if (w is pw.RichText) {
+          res.add(w.text.toPlainText());
+        } else if (w is pw.TableRow) {
+          for (final cell in w.children) {
+            res.addAll(extractTexts(cell));
+          }
+        } else if (w is pw.MultiChildWidget) {
+          for (final c in w.children) {
+            res.addAll(extractTexts(c));
+          }
+        } else if (w is pw.SingleChildWidget) {
+          if (w.child != null) {
+            res.addAll(extractTexts(w.child!));
+          }
+        } else if (w is pw.Table) {
+          for (final row in w.children) {
+            res.addAll(extractTexts(row));
+          }
+        }
+        return res;
+      }
+
+      final allTexts = <String>[];
+      for (final w in widgets) {
+        allTexts.addAll(extractTexts(w));
+      }
+
+      // Validasi judul dan seluruh tabel & grafik ada
+      expect(allTexts.any((t) => t.contains('LAPORAN')), isTrue);
+      expect(allTexts.any((t) => t.contains('HASIL SKRINING OBESITAS')), isTrue);
+      expect(allTexts.any((t) => t.contains('Tabel 1. Rekapitulasi skrining')), isTrue);
+      expect(allTexts.any((t) => t.contains('Tabel 2. Distribusi IMT menurut kategori')), isTrue);
+      expect(allTexts.any((t) => t.contains('Tabel 3. Distribusi tingkat risiko')), isTrue);
+      expect(allTexts.any((t) => t.contains('Tabel 4. Hasil skrining menurut jenis kelamin')), isTrue);
+      expect(allTexts.any((t) => t.contains('Tabel 5. Distribusi usia')), isTrue);
+      expect(allTexts.any((t) => t.contains('Grafik 1. Distribusi usia')), isTrue);
+      expect(allTexts.any((t) => t.contains('Tabel 6. Distribusi daerah')), isTrue);
+      expect(allTexts.any((t) => t.contains('Grafik 2. Distribusi daerah')), isTrue);
+
+      // Validasi Tabel 1 hanya 2 baris data dan angka terisi
+      final table1Widget = widgets.firstWhere((w) {
+        final t = extractTexts(w);
+        return t.any((x) => x.contains('Tabel 1. Rekapitulasi skrining'));
+      }) as pw.Column;
+      final table1 = table1Widget.children.firstWhere((c) => c is pw.Table) as pw.Table;
+      expect(table1.children.length, 3); // 1 baris header + 2 baris data
+      final rowTotalScr = extractTexts(table1.children[1]);
+      expect(rowTotalScr, contains('Total skrining'));
+      expect(rowTotalScr, contains('3'));
+      final rowUserScr = extractTexts(table1.children[2]);
+      expect(rowUserScr, contains('Pengguna yang melakukan skrining'));
+      expect(rowUserScr, contains('3'));
+
+      // Validasi Tabel 2 tidak memiliki kolom Proporsi
+      final table2Widget = widgets.firstWhere((w) {
+        final t = extractTexts(w);
+        return t.any((x) => x.contains('Tabel 2. Distribusi IMT'));
+      }) as pw.Column;
+      final table2Texts = extractTexts(table2Widget);
+      expect(table2Texts.any((t) => t.toLowerCase().contains('proporsi')), isFalse);
+
+      // Validasi format tanda tangan resmi
+      expect(allTexts.any((t) => t.contains('Dikeluarkan di :')), isFalse);
+      expect(allTexts.any((t) => t.contains('Pada tanggal :')), isTrue);
+      expect(allTexts.any((t) => t.contains('Admin ObeSight')), isTrue);
+
+      // Nama admin tepat satu kali
+      final adminMatches = allTexts.where((t) => t.contains('Hendra Administrator')).length;
+      expect(adminMatches, 1);
+
+      // Validasi byte PDF hasil generate
+      final pdfBytes = await AdminReportPdfService.generateReportPdf(
+        reportData,
+        config,
+        adminName: 'Hendra Administrator',
+      );
+      expect(pdfBytes, isNotEmpty);
+      expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
     });
   });
 }

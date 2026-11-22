@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:obesight/screens/admin/admin_print_report_screen.dart';
 import 'package:obesight/screens/home/admin_home_screen.dart';
+import 'package:obesight/services/admin_report_service.dart';
 import 'package:obesight/services/auth_service.dart';
 import 'package:obesight/theme/app_theme.dart';
 import 'package:obesight/widgets/curved_header_scaffold.dart';
@@ -222,6 +223,43 @@ void main() {
       expect(find.text('Periode Laporan'), findsOneWidget);
       expect(find.text('Jumlah Data Pengguna'), findsOneWidget);
       expect(find.text('Unduh / Cetak Laporan'), findsOneWidget);
+    });
+
+    testWidgets('5. Kontrol Tanggal Cetak dan Opsi Wilayah pada layar Cetak Laporan', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.75;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: AdminPrintReportScreen(adminUser: adminUser),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verifikasi baris Tanggal Cetak
+      expect(find.text('Tanggal Cetak'), findsOneWidget);
+      final todayFormatted = AdminReportService.formatIndonesianDateWithDay(DateTime.now());
+      expect(find.text(todayFormatted), findsOneWidget);
+
+      // Verifikasi blok Opsi Wilayah (Laporan Eksternal)
+      expect(find.text('Opsi Wilayah (Laporan Eksternal)'), findsOneWidget);
+      expect(find.text('Tingkat Wilayah'), findsOneWidget);
+      expect(find.text('Provinsi-Kota'), findsOneWidget);
+      expect(find.text('Filter Provinsi'), findsOneWidget);
+      expect(find.text('Semua provinsi'), findsOneWidget);
+      expect(find.text('Filter Kota'), findsOneWidget);
+      expect(find.text('Semua kota'), findsOneWidget);
+
+      // Klik Laporan Internal -> Opsi Wilayah menjadi nonaktif
+      final internalRadio = find.text('Laporan Internal');
+      await tester.tap(internalRadio);
+      await tester.pumpAndSettle();
+
+      // Sekarang muncul pemberitahuan 'Hanya tersedia untuk Laporan Eksternal.' di blok wilayah
+      expect(find.text('Hanya tersedia untuk Laporan Eksternal.'), findsOneWidget);
     });
   });
 }

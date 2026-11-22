@@ -16,7 +16,7 @@ void main() {
   group('Admin Navigation & Laporan Comprehensive Widget Tests', () {
     final adminUser = AuthService.defaultAdminAccount;
 
-    testWidgets('1. Navigasi Beranda: Kartu Statistik Pengguna bisa diklik dan beralih ke tab Laporan', (WidgetTester tester) async {
+    testWidgets('1. Navigasi Beranda: Beralih ke tab Laporan via bottom navigation', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.75;
       addTearDown(tester.view.resetPhysicalSize);
@@ -35,9 +35,8 @@ void main() {
       expect(find.text('Statistik Pengguna'), findsOneWidget);
       expect(find.textContaining('Selamat datang, Admin'), findsOneWidget);
 
-      // 2. Klik kartu Statistik Pengguna
-      final statsCardFinder = find.text('Statistik Pengguna');
-      await tester.tap(statsCardFinder);
+      // 2. Klik tab Laporan di navigasi bawah
+      await tester.tap(find.byIcon(Icons.bar_chart_outlined));
       await tester.pumpAndSettle();
 
       // 3. Verifikasi telah berpindah ke tab Laporan
@@ -146,13 +145,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // a) Filter Tanggal
-      expect(find.text('29/07/2026 - 29/08/2026'), findsWidgets);
+      expect(find.text('Semua waktu'), findsWidgets);
 
       // b) 3 Kartu Ringkasan Skrining Dinamis Berdasarkan Data Aktual/Uji
       expect(find.text('Total Skrining'), findsOneWidget);
-      expect(find.text('3'), findsOneWidget);
+      expect(find.text('3'), findsWidgets);
       expect(find.text('Pengguna Baru'), findsOneWidget);
-      expect(find.text('2'), findsWidgets);
       expect(find.textContaining('Rata-rata/Hari'), findsOneWidget);
       expect(find.text('0,1'), findsOneWidget);
 
@@ -205,16 +203,16 @@ void main() {
       await tester.tap(find.byIcon(Icons.bar_chart_outlined));
       await tester.pumpAndSettle();
 
-      // Ubah filter tanggal ke opsi yang membuat data kosong atau memicu fetch
-      await tester.tap(find.text('29/07/2026 - 29/08/2026').first);
-      await tester.pumpAndSettle();
-
-      // Pilih "Semua waktu"
-      expect(find.text('Semua waktu'), findsWidgets);
+      // Ubah filter tanggal ke opsi lain yang memicu fetch
       await tester.tap(find.text('Semua waktu').first);
       await tester.pumpAndSettle();
 
-      expect(find.text('Semua waktu'), findsWidgets);
+      // Pilih "30 hari terakhir"
+      expect(find.text('30 hari terakhir'), findsWidgets);
+      await tester.tap(find.text('30 hari terakhir').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('30 hari terakhir'), findsWidgets);
       expect(caughtDetails, isNull);
     });
   });

@@ -261,6 +261,10 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
 
             // 3. BARIS: Jumlah Data Pengguna (Dropdown + Teks Tersedia X Pengguna)
             _buildUserLimitRow(isDark),
+            const SizedBox(height: 18),
+
+            // BARIS: Tanggal Cetak (Kalender + Format Hari, Tanggal Bulan Tahun)
+            _buildPrintedDateRow(isDark),
             const SizedBox(height: 24),
 
             // 4. BAGIAN: Pilih Jenis Laporan (2 Kartu Radio)
@@ -321,6 +325,10 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
             ),
             const SizedBox(height: 12),
             _buildSectionsCheckboxesGrid(isDark, isInternal),
+            const SizedBox(height: 24),
+
+            // Opsi Wilayah (Laporan Eksternal)
+            _buildRegionOptionsBlock(isDark, !isInternal),
             const SizedBox(height: 32),
 
             // 6. TOMBOL BESAR: Unduh / Cetak Laporan PDF
@@ -648,6 +656,110 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
     );
   }
 
+  Widget _buildPrintedDateRow(bool isDark) {
+    final printedDate = _config.printedDate ?? DateTime.now();
+    final dateDisplay = AdminReportService.formatIndonesianDateWithDay(printedDate);
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          margin: const EdgeInsets.only(top: 2),
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF0F2D1F) : const Color(0xFFE8F5EE),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: const Icon(
+            Icons.calendar_today_rounded,
+            color: Color(0xFF267352),
+            size: 18,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Tanggal Cetak',
+                style: GoogleFonts.poppins(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                ),
+              ),
+              const SizedBox(height: 4),
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () async {
+                  final initial = _config.printedDate ?? DateTime.now();
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: initial,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(DateTime.now().year + 5),
+                    builder: (ctx, child) {
+                      return Theme(
+                        data: Theme.of(ctx).copyWith(
+                          colorScheme: ColorScheme.light(
+                            primary: const Color(0xFF267352),
+                            onPrimary: Colors.white,
+                            surface: isDark ? const Color(0xFF1E293B) : Colors.white,
+                            onSurface: isDark ? Colors.white : const Color(0xFF0F1E36),
+                          ),
+                        ),
+                        child: child!,
+                      );
+                    },
+                  );
+                  if (picked != null && mounted) {
+                    setState(() {
+                      _config = _config.copyWith(printedDate: () => picked);
+                    });
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          dateDisplay,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white : const Color(0xFF0F1E36),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        Icons.edit_calendar_rounded,
+                        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                        size: 16,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildReportTypeCard({
     required bool isDark,
     required ReportType type,
@@ -854,6 +966,369 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRegionOptionsBlock(bool isDark, bool isEksternal) {
+    final regionOptions = AdminReportService.instance.getAvailableProvincesAndCities(
+      period: _config.period,
+      userLimit: _config.userLimit,
+      selectedProvince: _config.filterProvince,
+    );
+
+    final selectedProvinceLabel = _config.filterProvince ?? 'Semua provinsi';
+    final selectedCityLabel = _config.filterCity ?? 'Semua kota';
+
+    return Opacity(
+      opacity: isEksternal ? 1.0 : 0.45,
+      child: IgnorePointer(
+        ignoring: !isEksternal,
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF0F2D1F) : const Color(0xFFE8F5EE),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.location_on_rounded,
+                      color: Color(0xFF267352),
+                      size: 16,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Opsi Wilayah (Laporan Eksternal)',
+                          style: GoogleFonts.poppins(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? Colors.white : const Color(0xFF0F1E36),
+                          ),
+                        ),
+                        if (!isEksternal) ...[
+                          const SizedBox(height: 1),
+                          Text(
+                            'Hanya tersedia untuk Laporan Eksternal.',
+                            style: GoogleFonts.poppins(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // 1. Dropdown Tingkat Wilayah
+              Text(
+                'Tingkat Wilayah',
+                style: GoogleFonts.poppins(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                ),
+              ),
+              const SizedBox(height: 4),
+              PopupMenuButton<ReportRegionLevel>(
+                tooltip: 'Pilih tingkat wilayah',
+                initialValue: _config.regionLevel,
+                offset: const Offset(0, 36),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(
+                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                onSelected: (level) {
+                  setState(() {
+                    _config = _config.copyWith(regionLevel: level);
+                  });
+                },
+                itemBuilder: (ctx) => ReportRegionLevel.values.map((lvl) {
+                  final isSelected = _config.regionLevel == lvl;
+                  return PopupMenuItem<ReportRegionLevel>(
+                    value: lvl,
+                    child: Row(
+                      children: [
+                        Icon(
+                          isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                          size: 16,
+                          color: const Color(0xFF267352),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          lvl.label,
+                          style: GoogleFonts.poppins(
+                            fontSize: 12.5,
+                            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                            color: isDark ? Colors.white : const Color(0xFF0F1E36),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _config.regionLevel.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white : const Color(0xFF0F1E36),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // 2. Dropdown Filter Provinsi
+              Text(
+                'Filter Provinsi',
+                style: GoogleFonts.poppins(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                ),
+              ),
+              const SizedBox(height: 4),
+              PopupMenuButton<String>(
+                tooltip: 'Pilih filter provinsi',
+                initialValue: selectedProvinceLabel,
+                offset: const Offset(0, 36),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(
+                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                onSelected: (prov) {
+                  final newProv = prov == 'Semua provinsi' ? null : prov;
+                  final updatedCities = AdminReportService.instance.getAvailableProvincesAndCities(
+                    period: _config.period,
+                    userLimit: _config.userLimit,
+                    selectedProvince: newProv,
+                  ).cities;
+                  String? newCity = _config.filterCity;
+                  if (newCity != null && !updatedCities.contains(newCity)) {
+                    newCity = null;
+                  }
+                  setState(() {
+                    _config = _config.copyWith(
+                      filterProvince: () => newProv,
+                      filterCity: () => newCity,
+                    );
+                  });
+                },
+                itemBuilder: (ctx) {
+                  final allOptions = ['Semua provinsi', ...regionOptions.provinces];
+                  return allOptions.map((opt) {
+                    final isSelected = selectedProvinceLabel == opt;
+                    return PopupMenuItem<String>(
+                      value: opt,
+                      child: Row(
+                        children: [
+                          Icon(
+                            isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                            size: 16,
+                            color: const Color(0xFF267352),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            opt,
+                            style: GoogleFonts.poppins(
+                              fontSize: 12.5,
+                              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                              color: isDark ? Colors.white : const Color(0xFF0F1E36),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList();
+                },
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          selectedProvinceLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white : const Color(0xFF0F1E36),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // 3. Dropdown Filter Kota
+              Text(
+                'Filter Kota',
+                style: GoogleFonts.poppins(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                ),
+              ),
+              const SizedBox(height: 4),
+              PopupMenuButton<String>(
+                tooltip: 'Pilih filter kota',
+                initialValue: selectedCityLabel,
+                offset: const Offset(0, 36),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(
+                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                onSelected: (city) {
+                  final newCity = city == 'Semua kota' ? null : city;
+                  setState(() {
+                    _config = _config.copyWith(
+                      filterCity: () => newCity,
+                    );
+                  });
+                },
+                itemBuilder: (ctx) {
+                  final allOptions = ['Semua kota', ...regionOptions.cities];
+                  return allOptions.map((opt) {
+                    final isSelected = selectedCityLabel == opt;
+                    return PopupMenuItem<String>(
+                      value: opt,
+                      child: Row(
+                        children: [
+                          Icon(
+                            isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                            size: 16,
+                            color: const Color(0xFF267352),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            opt,
+                            style: GoogleFonts.poppins(
+                              fontSize: 12.5,
+                              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                              color: isDark ? Colors.white : const Color(0xFF0F1E36),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList();
+                },
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          selectedCityLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white : const Color(0xFF0F1E36),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                        size: 18,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
