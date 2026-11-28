@@ -178,15 +178,21 @@ void main() {
       expect(report.isExceedingAvailable, isFalse);
     });
 
-    test('2. Kombinasi unit wilayah dan auto-centang Kota', () {
-      // Jika Provinsi dan Kecamatan dicentang tanpa Kota, otomatis centang Kota
+    test('2. Kombinasi unit wilayah dan tidak ada auto-centang Kota', () {
+      // Provinsi dan Kecamatan diperbolehkan tanpa otomatis menambah Kota
       final normalized = AdminReportService.normalizeRegionUnits(
         {ReportRegionUnit.provinsi, ReportRegionUnit.kecamatan},
       );
-      expect(normalized.contains(ReportRegionUnit.kota), isTrue);
-      expect(normalized.length, 3);
+      expect(normalized.contains(ReportRegionUnit.kota), isFalse);
+      expect(normalized.length, 2);
 
-      // Minimal satu unit wilayah
+      // Minimal satu unit wilayah (jika kosong fallback ke provinsi dan kota)
+      final emptyFallback = AdminReportService.normalizeRegionUnits({});
+      expect(emptyFallback.length, 2);
+      expect(emptyFallback.contains(ReportRegionUnit.provinsi), isTrue);
+      expect(emptyFallback.contains(ReportRegionUnit.kota), isTrue);
+
+      // Semua kombinasi single unit tetap utuh
       final single = AdminReportService.normalizeRegionUnits({ReportRegionUnit.provinsi});
       expect(single.length, 1);
       expect(single.contains(ReportRegionUnit.provinsi), isTrue);
@@ -1149,9 +1155,9 @@ void main() {
       expect(allTexts.any((t) => t.contains('Tabel 3. Distribusi tingkat risiko')), isTrue);
       expect(allTexts.any((t) => t.contains('Tabel 4. Hasil skrining menurut jenis kelamin')), isTrue);
       expect(allTexts.any((t) => t.contains('Tabel 5. Distribusi usia')), isTrue);
-      expect(allTexts.any((t) => t.contains('Grafik 1. Distribusi usia')), isTrue);
+      expect(allTexts.any((t) => t.contains('Grafik 1. Distribusi usia')), isFalse);
       expect(allTexts.any((t) => t.contains('Tabel 6. Distribusi daerah')), isTrue);
-      expect(allTexts.any((t) => t.contains('Grafik 2. Distribusi daerah')), isTrue);
+      expect(allTexts.any((t) => t.contains('Grafik 2. Distribusi daerah')), isFalse);
 
       // Validasi Tabel 1 hanya 2 baris data dan angka terisi
       final table1Widget = widgets.firstWhere((w) {
@@ -1175,14 +1181,14 @@ void main() {
       final table2Texts = extractTexts(table2Widget);
       expect(table2Texts.any((t) => t.toLowerCase().contains('proporsi')), isFalse);
 
-      // Validasi format tanda tangan resmi
+      // Validasi format tanda tangan resmi (Tanpa "Pada tanggal :", hanya "Admin ObeSight")
       expect(allTexts.any((t) => t.contains('Dikeluarkan di :')), isFalse);
-      expect(allTexts.any((t) => t.contains('Pada tanggal :')), isTrue);
+      expect(allTexts.any((t) => t.contains('Pada tanggal :')), isFalse);
       expect(allTexts.any((t) => t.contains('Admin ObeSight')), isTrue);
 
-      // Nama admin tepat satu kali
+      // Nama admin di dalam tanda tangan dihilangkan
       final adminMatches = allTexts.where((t) => t.contains('Hendra Administrator')).length;
-      expect(adminMatches, 1);
+      expect(adminMatches, 0);
 
       // Validasi byte PDF hasil generate
       final pdfBytes = await AdminReportPdfService.generateReportPdf(
@@ -1192,6 +1198,104 @@ void main() {
       );
       expect(pdfBytes, isNotEmpty);
       expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
+    });
+
+    test('4. Validasi 2 Kartu Baru Halaman Laporan & Laporan Eksternal 2 Halaman', () async {
+      final now = DateTime(2026, 11, 28, 12, 0);
+      final users = [
+        UserModel(
+          id: 'u1',
+          name: 'User 1',
+          username: 'u1',
+          email: 'u1@test.com',
+          dob: '12 Juli 2004',
+          provinsi: 'Jawa Tengah',
+          kabupatenKota: 'Kabupaten Magelang',
+          kecamatan: 'Muntilan',
+          role: UserRole.user,
+        ),
+        UserModel(
+          id: 'u2',
+          name: 'User 2',
+          username: 'u2',
+          email: 'u2@test.com',
+          dob: '15 Mei 1996',
+          provinsi: 'Jawa Timur',
+          kabupatenKota: 'Kabupaten Jember',
+          kecamatan: 'Kaliwates',
+          role: UserRole.user,
+        ),
+      ];
+
+      final screenings = [
+        ScreeningHistoryItem(
+          id: 's1',
+          userId: 'u1',
+          date: now.subtract(const Duration(days: 2)),
+          bmi: 22.0,
+          risk: 'Rendah',
+          category: 'Normal Weight',
+          skriningData: SkriningData()..age = 22,
+        ),
+        ScreeningHistoryItem(
+          id: 's2',
+          userId: 'u2',
+          date: now.subtract(const Duration(days: 4)),
+          bmi: 27.0,
+          risk: 'Sedang',
+          category: 'Overweight Level 1',
+          skriningData: SkriningData()..age = 30,
+        ),
+      ];
+
+      // Tes calculateAgeDistributionForPeriod
+      final ageDist = AdminReportService.calculateAgeDistributionForPeriod(
+        users: users,
+        screenings: screenings,
+        startDate: now.subtract(const Duration(days: 7)),
+        endDate: now,
+      );
+      expect(ageDist.totalWithAge, 2);
+      expect(ageDist.counts['18-24'], 1);
+      expect(ageDist.counts['25-34'], 1);
+      expect(ageDist.excludedCount, 0);
+
+      // Tes calculateRegionBarsForPeriod (Level Provinsi)
+      final regProv = AdminReportService.calculateRegionBarsForPeriod(
+        users: users,
+        screenings: screenings,
+        startDate: now.subtract(const Duration(days: 7)),
+        endDate: now,
+      );
+      expect(regProv.level, 'provinsi');
+      expect(regProv.items.length, 2);
+      expect(regProv.totalWithRegion, 2);
+
+      // Tes calculateRegionBarsForPeriod (Level Kota saat Provinsi difilter)
+      final regKota = AdminReportService.calculateRegionBarsForPeriod(
+        users: users,
+        screenings: screenings,
+        startDate: now.subtract(const Duration(days: 7)),
+        endDate: now,
+        filterProvince: 'Jawa Tengah',
+      );
+      expect(regKota.level, 'kota');
+      expect(regKota.items.length, 1);
+      expect(regKota.items.first.label, contains('Magelang'));
+
+      // Tes calculateRegionBarsForPeriod (Level Kecamatan saat Kota difilter)
+      final regKec = AdminReportService.calculateRegionBarsForPeriod(
+        users: users,
+        screenings: screenings,
+        startDate: now.subtract(const Duration(days: 7)),
+        endDate: now,
+        filterProvince: 'Jawa Tengah',
+        filterCity: 'Kabupaten Magelang',
+      );
+      expect(regKec.level, 'kecamatan');
+      expect(regKec.items.length, 1);
+      expect(regKec.items.first.label, contains('Muntilan'));
+      expect(regKec.hasDistrictData, isTrue);
     });
   });
 }

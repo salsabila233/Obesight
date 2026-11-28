@@ -118,7 +118,6 @@ class AdminReportPdfService {
     pw.MemoryImage? logoImage,
   }) {
     final periodRangeUpper = _formatPeriodUppercase(reportData.startDate, reportData.endDate);
-    final printedDateStr = AdminReportService.formatIndonesianDateWithDay(DateTime.now());
 
     // Hitungan kategori
     final overCount = (reportData.obesityCounts[ObesityCategory.overweightLevel1] ?? 0) +
@@ -257,7 +256,6 @@ class AdminReportPdfService {
     items.add(pw.SizedBox(height: 4));
 
     int tableIndex = 1;
-    int chartIndex = 1;
 
     // Rekapitulasi Skrining
     if (selectedEksternal.contains(ReportEksternalSection.rekapitulasiSkrining)) {
@@ -424,24 +422,8 @@ class AdminReportPdfService {
           ],
         ),
       );
-      items.add(pw.SizedBox(height: 6));
+      items.add(pw.SizedBox(height: 8));
       tableIndex++;
-
-      items.add(
-        pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Text(
-              'Grafik $chartIndex. Distribusi usia',
-              style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
-            ),
-            pw.SizedBox(height: 3),
-            _buildEksternalAgeChart(reportData),
-          ],
-        ),
-      );
-      items.add(pw.SizedBox(height: 10));
-      chartIndex++;
     }
 
     // Distribusi daerah
@@ -486,89 +468,63 @@ class AdminReportPdfService {
             ],
           ),
         );
-        items.add(pw.SizedBox(height: 6));
+        items.add(pw.SizedBox(height: 8));
         tableIndex++;
-
-        if (reportData.regionChartItems.isNotEmpty) {
-          items.add(
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  'Grafik $chartIndex. Distribusi daerah',
-                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
-                ),
-                pw.SizedBox(height: 3),
-                _buildEksternalRegionChart(reportData),
-              ],
-            ),
-          );
-          items.add(pw.SizedBox(height: 10));
-          chartIndex++;
-        }
       }
     }
 
-    // 6. IV. KESIMPULAN DAN SARAN
-    items.add(_buildSectionTitle('IV. KESIMPULAN DAN SARAN'));
-    items.add(pw.SizedBox(height: 3));
+    // 6. IV. KESIMPULAN DAN SARAN, V. PENUTUP, & PENGESAHAN (Dibungkus dalam SATU pw.Column agar tidak terpisah ke halaman baru)
     items.add(
-      pw.RichText(
-        text: pw.TextSpan(
-          style: const pw.TextStyle(fontSize: 9, height: 1.35),
-          children: [
-            pw.TextSpan(text: 'Kesimpulan: ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-            pw.TextSpan(text: kesimpulanText),
-          ],
-        ),
-      ),
-    );
-    items.add(pw.SizedBox(height: 3));
-    items.add(
-      pw.RichText(
-        text: pw.TextSpan(
-          style: const pw.TextStyle(fontSize: 9, height: 1.35),
-          children: [
-            pw.TextSpan(text: 'Saran: ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-            const pw.TextSpan(
-              text:
-                  'Pengguna dengan kategori overweight dan obesitas dianjurkan memperoleh edukasi gizi dan aktivitas fisik, serta berkonsultasi ke fasilitas kesehatan terdekat.',
+      pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          _buildSectionTitle('IV. KESIMPULAN DAN SARAN'),
+          pw.SizedBox(height: 3),
+          pw.RichText(
+            text: pw.TextSpan(
+              style: const pw.TextStyle(fontSize: 9, height: 1.35),
+              children: [
+                pw.TextSpan(text: 'Kesimpulan: ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                pw.TextSpan(text: kesimpulanText),
+              ],
             ),
-          ],
-        ),
-      ),
-    );
-    items.add(pw.SizedBox(height: 10));
+          ),
+          pw.SizedBox(height: 3),
+          pw.RichText(
+            text: pw.TextSpan(
+              style: const pw.TextStyle(fontSize: 9, height: 1.35),
+              children: [
+                pw.TextSpan(text: 'Saran: ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                const pw.TextSpan(
+                  text:
+                      'Pengguna dengan kategori overweight dan obesitas dianjurkan memperoleh edukasi gizi dan aktivitas fisik, serta berkonsultasi ke fasilitas kesehatan terdekat.',
+                ),
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 8),
 
-    // 7. V. PENUTUP
-    items.add(_buildSectionTitle('V. PENUTUP'));
-    items.add(pw.SizedBox(height: 3));
-    items.add(
-      pw.Text(
-        'Demikian laporan ini disusun berdasarkan data pada sistem ObeSight sebagai bahan informasi dan tindak lanjut.',
-        style: const pw.TextStyle(fontSize: 9),
-      ),
-    );
-    items.add(pw.SizedBox(height: 14));
+          // 7. V. PENUTUP
+          _buildSectionTitle('V. PENUTUP'),
+          pw.SizedBox(height: 3),
+          pw.Text(
+            'Demikian laporan ini disusun berdasarkan data pada sistem ObeSight sebagai bahan informasi dan tindak lanjut.',
+            style: const pw.TextStyle(fontSize: 9),
+          ),
+          pw.SizedBox(height: 14),
 
-    // 8. Tanda Tangan Pengesahan Dinas (Format Baru: Tanpa Dikeluarkan di, Nama Admin Hanya 1x)
-    final adminNameDisplay = (adminName != null && adminName.trim().isNotEmpty)
-        ? '(${adminName.trim()})'
-        : '(....................)';
-
-    items.add(
-      pw.Align(
-        alignment: pw.Alignment.centerRight,
-        child: pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Text('Pada tanggal : $printedDateStr', style: const pw.TextStyle(fontSize: 9)),
-            pw.SizedBox(height: 4),
-            pw.Text('Admin ObeSight', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 32),
-            pw.Text(adminNameDisplay, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
-          ],
-        ),
+          // 8. Tanda Tangan Pengesahan Dinas (Format Baru: Hanya "Admin ObeSight" dan ruang tanda tangan kosong)
+          pw.Align(
+            alignment: pw.Alignment.centerRight,
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text('Admin ObeSight', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                pw.SizedBox(height: 35),
+              ],
+            ),
+          ),
+        ],
       ),
     );
 
@@ -1496,52 +1452,6 @@ class AdminReportPdfService {
         6: pw.FlexColumnWidth(1.2),
       },
       children: rows,
-    );
-  }
-
-  static pw.Widget _buildEksternalAgeChart(ReportData reportData) {
-    int maxVal = 0;
-    for (final r in reportData.ageGroupRows) {
-      if (r.count > maxVal) maxVal = r.count;
-    }
-    if (maxVal == 0) maxVal = 1;
-
-    return pw.Container(
-      padding: const pw.EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-      decoration: pw.BoxDecoration(
-        border: pw.Border.all(color: borderColor, width: 0.8),
-        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
-      ),
-      child: pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
-        crossAxisAlignment: pw.CrossAxisAlignment.end,
-        children: reportData.ageGroupRows.map((r) {
-          final barHeight = maxVal > 0 ? (r.count / maxVal) * 40.0 : 0.0;
-          return pw.Column(
-            mainAxisSize: pw.MainAxisSize.min,
-            children: [
-              pw.Text(
-                '${r.count}',
-                style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey800),
-              ),
-              pw.SizedBox(height: 2),
-              pw.Container(
-                width: 32,
-                height: barHeight > 2.0 ? barHeight : 2.0,
-                decoration: pw.BoxDecoration(
-                  color: r.count > 0 ? darkGreenColor : PdfColors.grey300,
-                  borderRadius: const pw.BorderRadius.vertical(top: pw.Radius.circular(2)),
-                ),
-              ),
-              pw.SizedBox(height: 3),
-              pw.Text(
-                r.label,
-                style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey800),
-              ),
-            ],
-          );
-        }).toList(),
-      ),
     );
   }
 

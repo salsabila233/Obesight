@@ -173,9 +173,11 @@ void main() {
       expect(find.text('Perempuan'), findsWidgets);
       expect(find.text('Laki-laki'), findsWidgets);
 
-      // f) Bagian Baru: Kategori Hasil Skrining Terbaru
+      // f) Bagian Baru: Kategori Hasil Skrining Terbaru & 2 Kartu Baru (Distribusi Usia & Daerah)
       expect(find.text('Kategori Hasil Skrining Terbaru'), findsOneWidget);
-      expect(find.text('Satu pengguna dihitung satu kali berdasarkan hasil skrining terbarunya'), findsOneWidget);
+      expect(find.text('Distribusi Usia'), findsOneWidget);
+      expect(find.text('Distribusi Daerah'), findsOneWidget);
+      expect(find.text('Satu pengguna dihitung satu kali berdasarkan hasil skrining terbarunya'), findsNWidgets(3));
     });
 
     testWidgets('5. Halaman Laporan: State Kosong dan Loading ter-render rapi tanpa crash', (WidgetTester tester) async {

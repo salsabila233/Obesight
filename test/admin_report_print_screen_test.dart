@@ -98,7 +98,7 @@ void main() {
       expect(find.text('Unduh / Cetak Laporan'), findsOneWidget);
     });
 
-    testWidgets('3. Opsi Wilayah: 3 Checkbox Tingkat Wilayah, aturan auto-centang Kota, dan minimal 1', (WidgetTester tester) async {
+    testWidgets('3. Opsi Wilayah: Sub-grup bersarang di bawah Distribusi Daerah dengan Provinsi, Kota, Kecamatan', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.75;
       addTearDown(tester.view.resetPhysicalSize);
@@ -112,18 +112,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Verifikasi judul Opsi Wilayah (tanpa Laporan Eksternal)
-      expect(find.text('Opsi Wilayah'), findsOneWidget);
-      expect(find.text('Tingkat Wilayah'), findsOneWidget);
+      // Blok Opsi Wilayah lama sudah dihapus
+      expect(find.text('Opsi Wilayah'), findsNothing);
+      expect(find.text('Tingkat Wilayah'), findsNothing);
 
-      // 3 Checkbox tingkat wilayah ada: Provinsi, Kota, Kecamatan
+      // Sub-grup di bawah Distribusi Daerah memuat Provinsi, Kota, Kecamatan
       expect(find.text('Provinsi'), findsWidgets);
       expect(find.text('Kota'), findsWidgets);
       expect(find.text('Kecamatan'), findsWidgets);
 
-      // Filter Provinsi dan Filter Kota ada
+      // Filter Provinsi, Filter Kota, dan Filter Kecamatan ada di sub-grup
       expect(find.text('Filter Provinsi'), findsOneWidget);
       expect(find.text('Filter Kota'), findsOneWidget);
+      expect(find.text('Filter Kecamatan'), findsOneWidget);
     });
 
     testWidgets('4. Dropdown Periode Cetak memuat Satu bulan, Triwulan, Custom (tanpa Setahun)', (WidgetTester tester) async {
@@ -193,8 +194,12 @@ void main() {
       // Verifikasi kartu Kategori Hasil Skrining Terbaru tetap utuh
       expect(find.text('Kategori Hasil Skrining Terbaru'), findsOneWidget);
 
+      // Verifikasi 2 kartu baru ada di halaman Laporan
+      expect(find.text('Distribusi Usia'), findsOneWidget);
+      expect(find.text('Distribusi Daerah'), findsOneWidget);
+
       // Scroll lagi ke paling bawah untuk melihat kartu Cetak Laporan
-      await tester.drag(scrollFinder.first, const Offset(0, -800));
+      await tester.drag(scrollFinder.first, const Offset(0, -1400));
       await tester.pumpAndSettle();
 
       // Verifikasi kartu Cetak Laporan ada di paling bawah

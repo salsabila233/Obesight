@@ -110,6 +110,10 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
   String? _laporanErrorMessage;
   StreamSubscription<AdminReportData>? _laporanSubscription;
 
+  // Filter Wilayah untuk Kartu Distribusi Daerah di Halaman Laporan (Bagian D.2)
+  String? _cardFilterProvince;
+  String? _cardFilterCity;
+
   // Sub-view Pengaturan Admin
   _AdminSettingsSubView _settingsSubView = _AdminSettingsSubView.main;
 
@@ -2876,6 +2880,14 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                 _buildObesityCategoriesCard(isDark, _adminReportData!),
                 const SizedBox(height: 18),
 
+                // BARU D.1: Distribusi Usia
+                _buildAgeDistributionCard(isDark, _adminReportData!),
+                const SizedBox(height: 18),
+
+                // BARU D.2: Distribusi Daerah
+                _buildRegionDistributionCard(isDark, _adminReportData!),
+                const SizedBox(height: 18),
+
                 // d) Kartu Masuk Cetak Laporan
                 _buildCetakLaporanEntryCard(isDark),
               ],
@@ -3699,6 +3711,418 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
             );
           }),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAgeDistributionCard(bool isDark, AdminReportData data) {
+    final ageData = AdminReportService.calculateAgeDistributionForPeriod(
+      users: data.allPatients.isNotEmpty ? data.allPatients : data.filteredUsers,
+      screenings: data.allScreenings,
+      startDate: data.startDate ?? _laporanStartDate,
+      endDate: data.endDate ?? _laporanEndDate,
+    );
+
+    const groups = ['< 18', '18-24', '25-34', '35-44', '45-54', '55+'];
+    final maxCount = ageData.counts.values.fold<int>(0, (prev, c) => c > prev ? c : prev);
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Distribusi Usia',
+            style: GoogleFonts.poppins(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: isDark ? Colors.white : const Color(0xFF0F1E36),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Satu pengguna dihitung satu kali berdasarkan hasil skrining terbarunya',
+            style: GoogleFonts.poppins(
+              fontSize: 11.5,
+              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          // Grafik Batang Vertikal Hijau Tema
+          SizedBox(
+            height: 130,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: groups.map((grp) {
+                final count = ageData.counts[grp] ?? 0;
+                final pct = ageData.percentages[grp] ?? 0.0;
+                final double barHeight = maxCount > 0 ? (count / maxCount) * 75.0 : 0.0;
+
+                return Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Text(
+                        '$count',
+                        style: GoogleFonts.poppins(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: count > 0
+                              ? const Color(0xFF267352)
+                              : (isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8)),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        width: 18,
+                        height: barHeight > 0 ? (barHeight < 4 ? 4 : barHeight) : 2,
+                        decoration: BoxDecoration(
+                          color: count > 0
+                              ? const Color(0xFF267352)
+                              : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        grp,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w500,
+                          color: isDark ? Colors.white70 : const Color(0xFF334155),
+                        ),
+                      ),
+                      Text(
+                        AdminReportService.formatPercentage(pct),
+                        style: GoogleFonts.poppins(
+                          fontSize: 8.5,
+                          color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+
+          if (ageData.excludedCount > 0) ...[
+            const SizedBox(height: 14),
+            Text(
+              '* Catatan: Usia dihitung dari ${ageData.totalWithAge} pengguna yang datanya tersedia.',
+              style: GoogleFonts.poppins(
+                fontSize: 10.5,
+                fontStyle: FontStyle.italic,
+                color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRegionDistributionCard(bool isDark, AdminReportData data) {
+    final regionOptions = AdminReportService.instance.getAvailableRegionOptions(
+      period: ReportPeriod.custom,
+      customStartDate: data.startDate ?? _laporanStartDate,
+      customEndDate: data.endDate ?? _laporanEndDate,
+      selectedProvince: _cardFilterProvince,
+      selectedCity: _cardFilterCity,
+    );
+
+    final provOptions = ['Semua Provinsi', ...regionOptions.provinces];
+    final cityOptions = ['Semua Kota', ...regionOptions.cities];
+
+    final provValue = (_cardFilterProvince != null && provOptions.contains(_cardFilterProvince))
+        ? _cardFilterProvince!
+        : 'Semua Provinsi';
+    final cityValue = (_cardFilterCity != null && cityOptions.contains(_cardFilterCity))
+        ? _cardFilterCity!
+        : 'Semua Kota';
+
+    final regionData = AdminReportService.calculateRegionBarsForPeriod(
+      users: data.allPatients.isNotEmpty ? data.allPatients : data.filteredUsers,
+      screenings: data.allScreenings,
+      startDate: data.startDate ?? _laporanStartDate,
+      endDate: data.endDate ?? _laporanEndDate,
+      filterProvince: _cardFilterProvince,
+      filterCity: _cardFilterCity,
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Distribusi Daerah',
+            style: GoogleFonts.poppins(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: isDark ? Colors.white : const Color(0xFF0F1E36),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Satu pengguna dihitung satu kali berdasarkan hasil skrining terbarunya',
+            style: GoogleFonts.poppins(
+              fontSize: 11.5,
+              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Dua Dropdown Kompak Berjenjang (Filter Provinsi & Filter Kota)
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Filter Provinsi',
+                      style: GoogleFonts.poppins(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w500,
+                        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    _buildHomeCompactDropdown(
+                      isDark: isDark,
+                      value: provValue,
+                      items: provOptions,
+                      onChanged: (val) {
+                        final clean = (val == null || val.toLowerCase().contains('semua')) ? null : val;
+                        setState(() {
+                          _cardFilterProvince = clean;
+                          _cardFilterCity = null;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Filter Kota',
+                      style: GoogleFonts.poppins(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w500,
+                        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    _buildHomeCompactDropdown(
+                      isDark: isDark,
+                      value: cityValue,
+                      items: cityOptions,
+                      onChanged: (val) {
+                        final clean = (val == null || val.toLowerCase().contains('semua')) ? null : val;
+                        setState(() {
+                          _cardFilterCity = clean;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Render Grafik Horizontal atau Pesan Fallback
+          if (regionData.level == 'kecamatan' && !regionData.hasDistrictData) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              alignment: Alignment.center,
+              child: Text(
+                'Data kecamatan belum tersedia.',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                ),
+              ),
+            ),
+          ] else if (regionData.items.isEmpty) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              alignment: Alignment.center,
+              child: Text(
+                'Data daerah belum tersedia pada periode ini.',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                ),
+              ),
+            ),
+          ] else ...[
+            ...regionData.items.map((item) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            item.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? Colors.white : const Color(0xFF1E293B),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${item.count} pengguna',
+                              style: GoogleFonts.poppins(
+                                fontSize: 11,
+                                color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              AdminReportService.formatPercentage(item.percentage),
+                              style: GoogleFonts.poppins(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF267352),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: (item.percentage / 100.0).clamp(0.0, 1.0),
+                        minHeight: 6,
+                        backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF267352)),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+
+          if (regionData.excludedCount > 0) ...[
+            const SizedBox(height: 4),
+            Text(
+              '* Catatan: Daerah dihitung dari ${regionData.totalWithRegion} pengguna yang datanya tersedia.',
+              style: GoogleFonts.poppins(
+                fontSize: 10.5,
+                fontStyle: FontStyle.italic,
+                color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHomeCompactDropdown({
+    required bool isDark,
+    required String value,
+    required List<String> items,
+    required ValueChanged<String?> onChanged,
+  }) {
+    return Container(
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+          width: 0.8,
+        ),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: items.contains(value) ? value : (items.isNotEmpty ? items.first : null),
+          isDense: true,
+          isExpanded: true,
+          icon: Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 18,
+            color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+          ),
+          style: GoogleFonts.poppins(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w500,
+            color: isDark ? Colors.white : const Color(0xFF0F1E36),
+          ),
+          dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          onChanged: onChanged,
+          items: items.map((opt) {
+            return DropdownMenuItem<String>(
+              value: opt,
+              child: Text(
+                opt,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? Colors.white : const Color(0xFF0F1E36),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
       ),
     );
   }

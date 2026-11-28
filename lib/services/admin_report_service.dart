@@ -147,6 +147,12 @@ class AdminReportData {
   final Map<ObesityCategory, int> screeningDistributionCounts;
   final Map<ObesityCategory, double> screeningDistributionPercentages;
 
+  // Data komprehensif untuk kartu baru (Distribusi Usia & Distribusi Daerah)
+  final List<UserModel> allPatients;
+  final List<ScreeningHistoryItem> allScreenings;
+  final DateTime? startDate;
+  final DateTime? endDate;
+
   const AdminReportData({
     required this.totalPatients,
     required this.genderCounts,
@@ -177,6 +183,10 @@ class AdminReportData {
     this.trendPoints = const [],
     this.screeningDistributionCounts = const {},
     this.screeningDistributionPercentages = const {},
+    this.allPatients = const [],
+    this.allScreenings = const [],
+    this.startDate,
+    this.endDate,
   });
 
   bool get isEmpty => totalPatients == 0 && totalScreenings == 0;
@@ -252,6 +262,8 @@ class AdminReportData {
         ObesityCategory.obesityType2: 0.0,
         ObesityCategory.obesityType3: 0.0,
       },
+      allPatients: [],
+      allScreenings: [],
     );
   }
 }
@@ -417,6 +429,7 @@ enum ReportRegionLevel {
   provinsiKota,
   kotaKecamatan,
   provinsiKotaKecamatan,
+  provinsiKecamatan,
 }
 
 extension ReportRegionLevelExtension on ReportRegionLevel {
@@ -434,6 +447,8 @@ extension ReportRegionLevelExtension on ReportRegionLevel {
         return 'Kota-Kecamatan';
       case ReportRegionLevel.provinsiKotaKecamatan:
         return 'Provinsi-Kota-Kecamatan';
+      case ReportRegionLevel.provinsiKecamatan:
+        return 'Provinsi-Kecamatan';
     }
   }
 }
@@ -492,13 +507,27 @@ class ReportConfig {
   final DateTime? customEndDate;
   final Set<ReportEksternalSection> selectedEksternalSections;
   final Set<ReportSection> selectedSections;
-  final Set<ReportRegionUnit> selectedRegionUnits;
-  final String? filterProvince; // Filter provinsi (null atau 'Semua provinsi')
-  final String? filterCity; // Filter kota (null atau 'Semua kota')
+
+  // Tiga boolean tingkat wilayah (Bagian A.7)
+  final bool includeProvinsi;
+  final bool includeKota;
+  final bool includeKecamatan;
+
+  // Tiga filter wilayah (Bagian A.7)
+  final String? filterProvinsi;
+  final String? filterKota;
+  final String? filterKecamatan;
 
   // Kompatibilitas mundur
   int? get userLimit => null;
   DateTime? get printedDate => null;
+  String? get filterProvince => filterProvinsi;
+  String? get filterCity => filterKota;
+  Set<ReportRegionUnit> get selectedRegionUnits => {
+    if (includeProvinsi) ReportRegionUnit.provinsi,
+    if (includeKota) ReportRegionUnit.kota,
+    if (includeKecamatan) ReportRegionUnit.kecamatan,
+  };
 
   ReportRegionLevel get regionLevel => AdminReportService.resolveRegionLevelFromUnits(selectedRegionUnits);
 
@@ -526,13 +555,17 @@ class ReportConfig {
       ReportSection.polaTidur,
       ReportSection.distribusiDaerah,
     },
-    this.selectedRegionUnits = const {
-      ReportRegionUnit.provinsi,
-      ReportRegionUnit.kota,
-    },
-    this.filterProvince,
-    this.filterCity,
-  });
+    this.includeProvinsi = true,
+    this.includeKota = true,
+    this.includeKecamatan = false,
+    String? filterProvinsi,
+    String? filterKota,
+    this.filterKecamatan,
+    Set<ReportRegionUnit>? selectedRegionUnits,
+    String? filterProvince,
+    String? filterCity,
+  })  : filterProvinsi = filterProvinsi ?? filterProvince,
+        filterKota = filterKota ?? filterCity;
 
   ReportConfig copyWith({
     ReportType? type,
@@ -541,17 +574,42 @@ class ReportConfig {
     DateTime? Function()? customEndDate,
     Set<ReportEksternalSection>? selectedEksternalSections,
     Set<ReportSection>? selectedSections,
+    bool? includeProvinsi,
+    bool? includeKota,
+    bool? includeKecamatan,
     Set<ReportRegionUnit>? selectedRegionUnits,
     ReportRegionLevel? regionLevel,
+    String? Function()? filterProvinsi,
+    String? Function()? filterKota,
+    String? Function()? filterKecamatan,
     String? Function()? filterProvince,
     String? Function()? filterCity,
     int? Function()? userLimit,
     DateTime? Function()? printedDate,
   }) {
-    Set<ReportRegionUnit>? newUnits = selectedRegionUnits;
-    if (newUnits == null && regionLevel != null) {
-      newUnits = AdminReportService.resolveUnitsFromRegionLevel(regionLevel);
+    bool newProv = includeProvinsi ?? this.includeProvinsi;
+    bool newKota = includeKota ?? this.includeKota;
+    bool newKec = includeKecamatan ?? this.includeKecamatan;
+
+    if (selectedRegionUnits != null) {
+      newProv = selectedRegionUnits.contains(ReportRegionUnit.provinsi);
+      newKota = selectedRegionUnits.contains(ReportRegionUnit.kota);
+      newKec = selectedRegionUnits.contains(ReportRegionUnit.kecamatan);
+    } else if (regionLevel != null) {
+      final units = AdminReportService.resolveUnitsFromRegionLevel(regionLevel);
+      newProv = units.contains(ReportRegionUnit.provinsi);
+      newKota = units.contains(ReportRegionUnit.kota);
+      newKec = units.contains(ReportRegionUnit.kecamatan);
     }
+
+    final pFilter = filterProvinsi != null
+        ? filterProvinsi()
+        : (filterProvince != null ? filterProvince() : this.filterProvinsi);
+    final cFilter = filterKota != null
+        ? filterKota()
+        : (filterCity != null ? filterCity() : this.filterKota);
+    final kFilter = filterKecamatan != null ? filterKecamatan() : this.filterKecamatan;
+
     return ReportConfig(
       type: type ?? this.type,
       period: period ?? this.period,
@@ -559,11 +617,12 @@ class ReportConfig {
       customEndDate: customEndDate != null ? customEndDate() : this.customEndDate,
       selectedEksternalSections: selectedEksternalSections ?? this.selectedEksternalSections,
       selectedSections: selectedSections ?? this.selectedSections,
-      selectedRegionUnits: newUnits != null
-          ? AdminReportService.normalizeRegionUnits(newUnits)
-          : this.selectedRegionUnits,
-      filterProvince: filterProvince != null ? filterProvince() : this.filterProvince,
-      filterCity: filterCity != null ? filterCity() : this.filterCity,
+      includeProvinsi: newProv,
+      includeKota: newKota,
+      includeKecamatan: newKec,
+      filterProvinsi: pFilter,
+      filterKota: cFilter,
+      filterKecamatan: kFilter,
     );
   }
 }
@@ -924,16 +983,11 @@ class AdminReportService {
     return rounded.toStringAsFixed(1).replaceAll('.', ',');
   }
 
-  /// Normalisasi kumpulan unit wilayah agar memenuhi aturan:
+  /// Normalisasi kumpulan unit wilayah:
   /// - Minimal 1 terpilih (default jika kosong: Provinsi dan Kota)
-  /// - Jika Provinsi dan Kecamatan dicentang tanpa Kota, otomatis centang juga Kota
+  /// - Semua 7 kombinasi non-kosong diperbolehkan (tidak ada aturan auto-check Kota)
   static Set<ReportRegionUnit> normalizeRegionUnits(Set<ReportRegionUnit> units) {
     final result = Set<ReportRegionUnit>.from(units);
-    if (result.contains(ReportRegionUnit.provinsi) &&
-        result.contains(ReportRegionUnit.kecamatan) &&
-        !result.contains(ReportRegionUnit.kota)) {
-      result.add(ReportRegionUnit.kota);
-    }
     if (result.isEmpty) {
       result.add(ReportRegionUnit.provinsi);
       result.add(ReportRegionUnit.kota);
@@ -950,6 +1004,7 @@ class AdminReportService {
 
     if (hasProv && hasKota && hasKec) return ReportRegionLevel.provinsiKotaKecamatan;
     if (hasProv && hasKota) return ReportRegionLevel.provinsiKota;
+    if (hasProv && hasKec) return ReportRegionLevel.provinsiKecamatan;
     if (hasKota && hasKec) return ReportRegionLevel.kotaKecamatan;
     if (hasProv) return ReportRegionLevel.provinsi;
     if (hasKota) return ReportRegionLevel.kota;
@@ -972,6 +1027,8 @@ class AdminReportService {
         return {ReportRegionUnit.kota, ReportRegionUnit.kecamatan};
       case ReportRegionLevel.provinsiKotaKecamatan:
         return {ReportRegionUnit.provinsi, ReportRegionUnit.kota, ReportRegionUnit.kecamatan};
+      case ReportRegionLevel.provinsiKecamatan:
+        return {ReportRegionUnit.provinsi, ReportRegionUnit.kecamatan};
     }
   }
 
@@ -1621,6 +1678,10 @@ class AdminReportService {
       trendPoints: trendPoints,
       screeningDistributionCounts: screeningDistributionCounts,
       screeningDistributionPercentages: screeningDistributionPercentages,
+      allPatients: patients,
+      allScreenings: validScreenings,
+      startDate: startDate,
+      endDate: endDate,
     );
   }
 
@@ -1896,11 +1957,12 @@ class AdminReportService {
     return user.age;
   }
 
-  /// Mengambil daftar opsi provinsi dan kota yang tersedia pada data periode & batas pengguna terpilih
-  ({List<String> provinces, List<String> cities}) getAvailableProvincesAndCities({
+  /// Mengambil daftar opsi provinsi, kota, dan kecamatan yang tersedia secara berjenjang (cascading)
+  ({List<String> provinces, List<String> cities, List<String> districts}) getAvailableRegionOptions({
     required ReportPeriod period,
     int? userLimit,
     String? selectedProvince,
+    String? selectedCity,
     DateTime? referenceDate,
     DateTime? customStartDate,
     DateTime? customEndDate,
@@ -1949,27 +2011,59 @@ class AdminReportService {
 
     final provKeyToDisplay = <String, String>{};
     final cityKeyToDisplay = <String, String>{};
+    final distKeyToDisplay = <String, String>{};
+
     final cityKeyToProvKey = <String, String>{};
+    final distKeyToCityKey = <String, String>{};
+    final distKeyToProvKey = <String, String>{};
 
     for (final u in selected) {
       final addr = parseUserAddress(u);
-      if (addr.provinsi != null && addr.provinsi!.isNotEmpty) {
-        final pKey = normalizeRegionKey(addr.provinsi!);
-        provKeyToDisplay.putIfAbsent(pKey, () => addr.provinsi!);
+      final pStr = addr.provinsi?.trim();
+      final cStr = addr.kabupatenKota?.trim();
+      final dStr = addr.kecamatan?.trim();
+
+      String? pKey;
+      String? cKey;
+      String? dKey;
+
+      if (pStr != null && pStr.isNotEmpty) {
+        pKey = normalizeRegionKey(pStr);
+        provKeyToDisplay.putIfAbsent(pKey, () => pStr);
       }
-      if (addr.kabupatenKota != null && addr.kabupatenKota!.isNotEmpty) {
-        final cKey = normalizeRegionKey(addr.kabupatenKota!);
-        cityKeyToDisplay.putIfAbsent(cKey, () => addr.kabupatenKota!);
-        if (addr.provinsi != null && addr.provinsi!.isNotEmpty) {
-          cityKeyToProvKey[cKey] = normalizeRegionKey(addr.provinsi!);
+      if (cStr != null && cStr.isNotEmpty) {
+        cKey = normalizeRegionKey(cStr);
+        cityKeyToDisplay.putIfAbsent(cKey, () => cStr);
+        if (pKey != null) {
+          cityKeyToProvKey[cKey] = pKey;
+        }
+      }
+      if (dStr != null && dStr.isNotEmpty) {
+        dKey = normalizeRegionKey(dStr);
+        distKeyToDisplay.putIfAbsent(dKey, () => dStr);
+        if (cKey != null) {
+          distKeyToCityKey[dKey] = cKey;
+        }
+        if (pKey != null) {
+          distKeyToProvKey[dKey] = pKey;
         }
       }
     }
 
     final provList = provKeyToDisplay.values.toList()..sort();
+
+    final bool hasProvinceFilter = selectedProvince != null &&
+        selectedProvince.isNotEmpty &&
+        !selectedProvince.toLowerCase().contains('semua');
+    final String? targetPKey = hasProvinceFilter ? normalizeRegionKey(selectedProvince) : null;
+
+    final bool hasCityFilter = selectedCity != null &&
+        selectedCity.isNotEmpty &&
+        !selectedCity.toLowerCase().contains('semua');
+    final String? targetCKey = hasCityFilter ? normalizeRegionKey(selectedCity) : null;
+
     List<String> cityList;
-    if (selectedProvince != null && selectedProvince.isNotEmpty && selectedProvince != 'Semua provinsi') {
-      final targetPKey = normalizeRegionKey(selectedProvince);
+    if (targetPKey != null) {
       cityList = cityKeyToDisplay.entries
           .where((e) => cityKeyToProvKey[e.key] == targetPKey)
           .map((e) => e.value)
@@ -1979,7 +2073,44 @@ class AdminReportService {
       cityList = cityKeyToDisplay.values.toList()..sort();
     }
 
-    return (provinces: provList, cities: cityList);
+    List<String> distList;
+    if (targetCKey != null) {
+      distList = distKeyToDisplay.entries
+          .where((e) => distKeyToCityKey[e.key] == targetCKey)
+          .map((e) => e.value)
+          .toList()
+        ..sort();
+    } else if (targetPKey != null) {
+      distList = distKeyToDisplay.entries
+          .where((e) => distKeyToProvKey[e.key] == targetPKey)
+          .map((e) => e.value)
+          .toList()
+        ..sort();
+    } else {
+      distList = distKeyToDisplay.values.toList()..sort();
+    }
+
+    return (provinces: provList, cities: cityList, districts: distList);
+  }
+
+  /// Mengambil daftar opsi provinsi dan kota yang tersedia (kompatibilitas mundur)
+  ({List<String> provinces, List<String> cities}) getAvailableProvincesAndCities({
+    required ReportPeriod period,
+    int? userLimit,
+    String? selectedProvince,
+    DateTime? referenceDate,
+    DateTime? customStartDate,
+    DateTime? customEndDate,
+  }) {
+    final opts = getAvailableRegionOptions(
+      period: period,
+      userLimit: userLimit,
+      selectedProvince: selectedProvince,
+      referenceDate: referenceDate,
+      customStartDate: customStartDate,
+      customEndDate: customEndDate,
+    );
+    return (provinces: opts.provinces, cities: opts.cities);
   }
 
   /// Pengelompokan titik data tren skrining untuk cetak laporan
@@ -2416,24 +2547,33 @@ class AdminReportService {
     );
 
     // l) Usia & Wilayah Laporan Eksternal (Tabel 5, Tabel 6, Grafik 1, Grafik 2)
-    // Filter Provinsi & Kota
-    final targetProvKey = (config.filterProvince != null &&
-            config.filterProvince!.isNotEmpty &&
-            config.filterProvince != 'Semua provinsi')
-        ? normalizeRegionKey(config.filterProvince!)
+    // Filter Provinsi, Kota, & Kecamatan
+    final targetProvKey = (config.filterProvinsi != null &&
+            config.filterProvinsi!.isNotEmpty &&
+            !config.filterProvinsi!.toLowerCase().contains('semua'))
+        ? normalizeRegionKey(config.filterProvinsi!)
         : null;
-    final targetCityKey = (config.filterCity != null &&
-            config.filterCity!.isNotEmpty &&
-            config.filterCity != 'Semua kota')
-        ? normalizeRegionKey(config.filterCity!)
+    final targetCityKey = (config.filterKota != null &&
+            config.filterKota!.isNotEmpty &&
+            !config.filterKota!.toLowerCase().contains('semua'))
+        ? normalizeRegionKey(config.filterKota!)
+        : null;
+    final targetDistKey = (config.filterKecamatan != null &&
+            config.filterKecamatan!.isNotEmpty &&
+            !config.filterKecamatan!.toLowerCase().contains('semua'))
+        ? normalizeRegionKey(config.filterKecamatan!)
         : null;
 
     String filterDesc;
     if (targetProvKey != null) {
       if (targetCityKey != null) {
-        filterDesc = 'Filter: Provinsi ${config.filterProvince}, Kota ${config.filterCity}';
+        if (targetDistKey != null) {
+          filterDesc = 'Filter: Provinsi ${config.filterProvinsi}, Kota ${config.filterKota}, Kecamatan ${config.filterKecamatan}';
+        } else {
+          filterDesc = 'Filter: Provinsi ${config.filterProvinsi}, Kota ${config.filterKota}';
+        }
       } else {
-        filterDesc = 'Filter: Provinsi ${config.filterProvince}, Semua kota';
+        filterDesc = 'Filter: Provinsi ${config.filterProvinsi}';
       }
     } else {
       filterDesc = 'Filter: Semua wilayah';
@@ -2451,7 +2591,7 @@ class AdminReportService {
       }
     }
 
-    // Filter pengguna terskrining berdasarkan Filter Provinsi & Kota
+    // Filter pengguna terskrining berdasarkan Filter Provinsi, Kota, & Kecamatan
     final filteredScreenedPatients = <UserModel, ScreeningHistoryItem>{};
     for (final entry in screenedPatientsMap.entries) {
       final p = entry.key;
@@ -2464,6 +2604,10 @@ class AdminReportService {
       if (targetCityKey != null) {
         if (addr.kabupatenKota == null) continue;
         if (normalizeRegionKey(addr.kabupatenKota!) != targetCityKey) continue;
+      }
+      if (targetDistKey != null) {
+        if (addr.kecamatan == null) continue;
+        if (normalizeRegionKey(addr.kecamatan!) != targetDistKey) continue;
       }
       filteredScreenedPatients[p] = scr;
     }
@@ -2969,6 +3113,65 @@ class AdminReportService {
                 ));
                 detailedEntities.add((label: distName, count: distCount));
               }
+            }
+          }
+          break;
+
+        case ReportRegionLevel.provinsiKecamatan:
+          final provGroups = <String, Map<String, List<ObesityCategory>>>{};
+          for (final item in patientRegionList) {
+            provGroups.putIfAbsent(item.provKey, () => {})
+                .putIfAbsent(item.distKey, () => []).add(item.category);
+          }
+          final sortedProvKeys = provGroups.keys.toList()
+            ..sort((a, b) {
+              final countA = provGroups[a]!.values.fold(0, (acc, l) => acc + l.length);
+              final countB = provGroups[b]!.values.fold(0, (acc, l) => acc + l.length);
+              return countB.compareTo(countA);
+            });
+          for (final pk in sortedProvKeys) {
+            final distMap = provGroups[pk]!;
+            final provCats = distMap.values.expand((x) => x).toList();
+            final provCount = provCats.length;
+            final provCounts = countCategories(provCats);
+            final provName = getBestVariant(pk, provVariants, pk);
+            final provPct = calculatePercentage(provCount, totalScreenedWithRegion);
+
+            // Baris Induk Provinsi
+            regionRows.add(ReportRegionRow(
+              label: provName,
+              count: provCount,
+              percentage: provPct,
+              insufficientCount: provCounts.ins,
+              normalCount: provCounts.norm,
+              overweightCount: provCounts.over,
+              obesityCount: provCounts.obe,
+              isHeader: true,
+              indentLevel: 0,
+            ));
+
+            final sortedDistKeys = distMap.keys.toList()
+              ..sort((a, b) => distMap[b]!.length.compareTo(distMap[a]!.length));
+            for (final dk in sortedDistKeys) {
+              final distCats = distMap[dk]!;
+              final distCount = distCats.length;
+              final distCounts = countCategories(distCats);
+              final distName = getBestVariant(dk, distVariants, dk);
+              final distPct = calculatePercentage(distCount, totalScreenedWithRegion);
+
+              // Baris Anak Kecamatan (Menjorok)
+              regionRows.add(ReportRegionRow(
+                label: distName,
+                count: distCount,
+                percentage: distPct,
+                insufficientCount: distCounts.ins,
+                normalCount: distCounts.norm,
+                overweightCount: distCounts.over,
+                obesityCount: distCounts.obe,
+                isHeader: false,
+                indentLevel: 1,
+              ));
+              detailedEntities.add((label: distName, count: distCount));
             }
           }
           break;
@@ -3537,5 +3740,209 @@ class AdminReportService {
         joined: fmt(d3),
       ),
     ];
+  }
+
+  /// Menghitung distribusi usia untuk kartu Halaman Laporan (6 kelompok, skrining terbaru per pengguna)
+  static ({
+    Map<String, int> counts,
+    Map<String, double> percentages,
+    int totalWithAge,
+    int excludedCount,
+  }) calculateAgeDistributionForPeriod({
+    required List<UserModel> users,
+    required List<ScreeningHistoryItem> screenings,
+    DateTime? startDate,
+    DateTime? endDate,
+  }) {
+    final groups = ['< 18', '18-24', '25-34', '35-44', '45-54', '55+'];
+    final counts = <String, int>{for (final g in groups) g: 0};
+    int totalWithAge = 0;
+    int excludedCount = 0;
+
+    final screeningsInPeriod = screenings.where((s) {
+      if (startDate != null && endDate != null) {
+        return isDateInRange(s.date, startDate, endDate);
+      }
+      return true;
+    }).toList();
+
+    final userLatestScreenings = <String, ScreeningHistoryItem>{};
+    for (final s in screeningsInPeriod) {
+      final cur = userLatestScreenings[s.userId];
+      if (cur == null || s.date.isAfter(cur.date)) {
+        userLatestScreenings[s.userId] = s;
+      }
+    }
+
+    final seenUserIds = <String>{};
+    for (final u in users) {
+      if (!seenUserIds.add(u.id)) continue;
+      final scr = userLatestScreenings[u.id];
+      if (scr == null) continue; // Hanya yang melakukan skrining dalam periode
+
+      final age = calculateAgeAtScreening(scr, u);
+      if (age == null || age <= 0) {
+        excludedCount++;
+        continue;
+      }
+
+      totalWithAge++;
+      String grp;
+      if (age < 18) {
+        grp = '< 18';
+      } else if (age <= 24) {
+        grp = '18-24';
+      } else if (age <= 34) {
+        grp = '25-34';
+      } else if (age <= 44) {
+        grp = '35-44';
+      } else if (age <= 54) {
+        grp = '45-54';
+      } else {
+        grp = '55+';
+      }
+      counts[grp] = (counts[grp] ?? 0) + 1;
+    }
+
+    final percentages = <String, double>{};
+    for (final g in groups) {
+      percentages[g] = totalWithAge > 0
+          ? calculatePercentage(counts[g] ?? 0, totalWithAge)
+          : 0.0;
+    }
+
+    return (
+      counts: counts,
+      percentages: percentages,
+      totalWithAge: totalWithAge,
+      excludedCount: excludedCount,
+    );
+  }
+
+  /// Menghitung distribusi daerah untuk kartu Halaman Laporan (horizontal bars, top 10 + Lainnya)
+  static ({
+    String level,
+    List<({String label, int count, double percentage})> items,
+    int totalWithRegion,
+    int excludedCount,
+    bool hasDistrictData,
+  }) calculateRegionBarsForPeriod({
+    required List<UserModel> users,
+    required List<ScreeningHistoryItem> screenings,
+    DateTime? startDate,
+    DateTime? endDate,
+    String? filterProvince,
+    String? filterCity,
+  }) {
+    final bool hasProvinceFilter = filterProvince != null &&
+        filterProvince.trim().isNotEmpty &&
+        !filterProvince.toLowerCase().contains('semua');
+    final bool hasCityFilter = filterCity != null &&
+        filterCity.trim().isNotEmpty &&
+        !filterCity.toLowerCase().contains('semua');
+
+    final String level = hasCityFilter
+        ? 'kecamatan'
+        : (hasProvinceFilter ? 'kota' : 'provinsi');
+
+    final targetProvKey = hasProvinceFilter ? normalizeRegionKey(filterProvince) : null;
+    final targetCityKey = hasCityFilter ? normalizeRegionKey(filterCity) : null;
+
+    final screeningsInPeriod = screenings.where((s) {
+      if (startDate != null && endDate != null) {
+        return isDateInRange(s.date, startDate, endDate);
+      }
+      return true;
+    }).toList();
+
+    final userLatestScreenings = <String, ScreeningHistoryItem>{};
+    for (final s in screeningsInPeriod) {
+      final cur = userLatestScreenings[s.userId];
+      if (cur == null || s.date.isAfter(cur.date)) {
+        userLatestScreenings[s.userId] = s;
+      }
+    }
+
+    int totalWithRegion = 0;
+    int excludedCount = 0;
+    bool hasDistrictData = false;
+
+    final countsMap = <String, int>{};
+    final keyToDisplay = <String, String>{};
+
+    final seenUserIds = <String>{};
+    for (final u in users) {
+      if (!seenUserIds.add(u.id)) continue;
+      final scr = userLatestScreenings[u.id];
+      if (scr == null) continue; // Hanya yang skrining pada periode
+
+      final addr = parseUserAddress(u);
+
+      if (targetProvKey != null) {
+        if (addr.provinsi == null || normalizeRegionKey(addr.provinsi!) != targetProvKey) {
+          continue;
+        }
+      }
+      if (targetCityKey != null) {
+        if (addr.kabupatenKota == null || normalizeRegionKey(addr.kabupatenKota!) != targetCityKey) {
+          continue;
+        }
+      }
+
+      String? targetVal;
+      if (level == 'kecamatan') {
+        targetVal = addr.kecamatan?.trim();
+        if (targetVal != null && targetVal.isNotEmpty) {
+          hasDistrictData = true;
+        }
+      } else if (level == 'kota') {
+        targetVal = addr.kabupatenKota?.trim();
+      } else {
+        targetVal = addr.provinsi?.trim();
+      }
+
+      if (targetVal == null || targetVal.isEmpty) {
+        excludedCount++;
+        continue;
+      }
+
+      totalWithRegion++;
+      final key = normalizeRegionKey(targetVal);
+      keyToDisplay.putIfAbsent(key, () => targetVal!);
+      countsMap[key] = (countsMap[key] ?? 0) + 1;
+    }
+
+    final sortedKeys = countsMap.keys.toList()
+      ..sort((a, b) => countsMap[b]!.compareTo(countsMap[a]!));
+
+    final rawItems = <({String label, int count, double percentage})>[];
+    if (sortedKeys.length <= 10) {
+      for (final k in sortedKeys) {
+        final c = countsMap[k]!;
+        final pct = totalWithRegion > 0 ? calculatePercentage(c, totalWithRegion) : 0.0;
+        rawItems.add((label: keyToDisplay[k] ?? k, count: c, percentage: pct));
+      }
+    } else {
+      for (int i = 0; i < 10; i++) {
+        final k = sortedKeys[i];
+        final c = countsMap[k]!;
+        final pct = totalWithRegion > 0 ? calculatePercentage(c, totalWithRegion) : 0.0;
+        rawItems.add((label: keyToDisplay[k] ?? k, count: c, percentage: pct));
+      }
+      int otherCount = 0;
+      for (int i = 10; i < sortedKeys.length; i++) {
+        otherCount += countsMap[sortedKeys[i]]!;
+      }
+      final otherPct = totalWithRegion > 0 ? calculatePercentage(otherCount, totalWithRegion) : 0.0;
+      rawItems.add((label: 'Lainnya', count: otherCount, percentage: otherPct));
+    }
+
+    return (
+      level: level,
+      items: rawItems,
+      totalWithRegion: totalWithRegion,
+      excludedCount: excludedCount,
+      hasDistrictData: hasDistrictData,
+    );
   }
 }
