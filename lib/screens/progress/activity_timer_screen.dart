@@ -1,4 +1,5 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../widgets/app_alert.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../services/activity_timer_service.dart';
@@ -745,6 +746,7 @@ class _ActivityTimerScreenState extends State<ActivityTimerScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final headerColor = isDark ? const Color(0xFF1E293B) : const Color(0xFF246B4D);
     final accentGreen = isDark ? const Color(0xFF58AF86) : const Color(0xFF246B4D);
+    final sheetBgColor = isDark ? const Color(0xFF0F172A) : Colors.white;
     final isRest = widget.activity['isRest'] == true;
     final heroImg = widget.activity['heroImg'] as String? ??
         (isRest ? 'assets/progress/rest/hero_aktivitas_clean.png' : 'assets/progress/clean/hero_jogging.png');
@@ -773,14 +775,25 @@ class _ActivityTimerScreenState extends State<ActivityTimerScreen> {
           onPopInvokedWithResult: (didPop, result) {
             ActivityAlarmService.instance.stopAlarm();
           },
-          child: Scaffold(
-            backgroundColor: isRest ? (isDark ? const Color(0xFF0F172A) : Colors.white) : headerColor,
-            body: CustomScrollView(
-              controller: _scrollController,
-              physics: const BouncingScrollPhysics(),
-              slivers: [
-                // Sticky SliverAppBar
-                SliverAppBar(
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: Brightness.light,
+              statusBarBrightness: Brightness.dark,
+              systemNavigationBarColor: sheetBgColor,
+              systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+              systemNavigationBarDividerColor: Colors.transparent,
+            ),
+            child: Scaffold(
+              backgroundColor: sheetBgColor,
+              body: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+                child: CustomScrollView(
+                  controller: _scrollController,
+                  physics: const ClampingScrollPhysics(),
+                  slivers: [
+                    // Sticky SliverAppBar
+                    SliverAppBar(
                   expandedHeight: 230,
                   pinned: true,
                   elevation: _isSticky ? 2 : 0,
@@ -908,12 +921,17 @@ class _ActivityTimerScreenState extends State<ActivityTimerScreen> {
                   child: Container(
                     width: double.infinity,
                     decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF0F172A) : Colors.white,
+                      color: sheetBgColor,
                       borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
                     ),
                     transform: Matrix4.translationValues(0, -20, 0),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(22, 20, 22, 36),
+                      padding: EdgeInsets.fromLTRB(
+                        22,
+                        20,
+                        22,
+                        36 + MediaQuery.of(context).padding.bottom,
+                      ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1144,10 +1162,19 @@ class _ActivityTimerScreenState extends State<ActivityTimerScreen> {
                     ),
                   ),
                 ),
+
+                // Memastikan sisa viewport di bagian bawah selalu berwarna sheet (sheetBgColor / putih)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  fillOverscroll: false,
+                  child: Container(color: sheetBgColor),
+                ),
               ],
             ),
           ),
-        );
+        ),
+      ),
+    );
       },
     );
   }
