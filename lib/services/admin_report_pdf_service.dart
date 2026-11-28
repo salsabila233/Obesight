@@ -118,7 +118,7 @@ class AdminReportPdfService {
     pw.MemoryImage? logoImage,
   }) {
     final periodRangeUpper = _formatPeriodUppercase(reportData.startDate, reportData.endDate);
-    final printedDateStr = AdminReportService.formatIndonesianDateWithDay(config.printedDate ?? DateTime.now());
+    final printedDateStr = AdminReportService.formatIndonesianDateWithDay(DateTime.now());
 
     // Hitungan kategori
     final overCount = (reportData.obesityCounts[ObesityCategory.overweightLevel1] ?? 0) +
@@ -130,356 +130,449 @@ class AdminReportPdfService {
     final normalPct = reportData.obesityPercentages[ObesityCategory.normalWeight] ?? 0.0;
     final totalScreened = reportData.totalScreenedPatients;
 
-    // Kesimpulan otomatis lengkap dengan usia & wilayah terbanyak (Bagian 8)
+    // Kesimpulan otomatis hanya menyebut bagian yang tercetak (Bagian E.2)
+    final selectedEksternal = config.selectedEksternalSections;
     String kesimpulanText;
     if (totalScreened == 0) {
       kesimpulanText = 'Belum terdapat data skrining pengguna yang tercatat pada periode ini.';
     } else {
-      final baseText =
-          'Sebagian besar pengguna (${AdminReportService.formatPercentage(normalPct)}) berstatus gizi normal. $overCount pengguna berstatus overweight dan $obeCount pengguna obesitas.';
-      final ageText = (reportData.topAgeGroup != null && reportData.topAgeGroupCount > 0)
-          ? ' Kelompok usia terbanyak yang melakukan skrining adalah kelompok usia ${reportData.topAgeGroup} (${reportData.topAgeGroupCount} pengguna).'
-          : '';
-      final regionText = (reportData.topRegionName != null && reportData.topRegionCount > 0)
-          ? ' Wilayah dengan jumlah pengguna terbanyak adalah ${reportData.topRegionName} (${reportData.topRegionCount} pengguna).'
-          : '';
-      kesimpulanText = '$baseText$ageText$regionText';
+      final kesimpulanParts = <String>[];
+      if (selectedEksternal.contains(ReportEksternalSection.distribusiImt) ||
+          selectedEksternal.contains(ReportEksternalSection.rekapitulasiSkrining)) {
+        kesimpulanParts.add(
+          'Sebagian besar pengguna (${AdminReportService.formatPercentage(normalPct)}) berstatus gizi normal. $overCount pengguna berstatus overweight dan $obeCount pengguna obesitas.',
+        );
+      } else if (selectedEksternal.contains(ReportEksternalSection.distribusiTingkatRisiko)) {
+        final lowRisk = reportData.obesityCounts[ObesityCategory.normalWeight] ?? 0;
+        kesimpulanParts.add('Sebagian besar pengguna memiliki tingkat risiko rendah ($lowRisk pengguna).');
+      } else if (selectedEksternal.contains(ReportEksternalSection.distribusiJenisKelamin)) {
+        kesimpulanParts.add('Distribusi hasil skrining telah dirangkum berdasarkan jenis kelamin pengguna.');
+      }
+
+      if (selectedEksternal.contains(ReportEksternalSection.distribusiUsia)) {
+        if (reportData.topAgeGroup != null && reportData.topAgeGroupCount > 0) {
+          kesimpulanParts.add(
+            'Kelompok usia terbanyak yang melakukan skrining adalah kelompok usia ${reportData.topAgeGroup} (${reportData.topAgeGroupCount} pengguna).',
+          );
+        }
+      }
+
+      if (selectedEksternal.contains(ReportEksternalSection.distribusiDaerah)) {
+        if (reportData.topRegionName != null && reportData.topRegionCount > 0) {
+          kesimpulanParts.add(
+            'Wilayah dengan jumlah pengguna terbanyak adalah ${reportData.topRegionName} (${reportData.topRegionCount} pengguna).',
+          );
+        }
+      }
+
+      kesimpulanText = kesimpulanParts.isNotEmpty
+          ? kesimpulanParts.join(' ')
+          : 'Hasil skrining pengguna telah dirangkum pada periode ini.';
     }
 
     final items = <pw.Widget>[];
 
-          // 1. Kop Surat Resmi
-          items.add(_buildHeaderKop(logoImage, 'Panel Administrator · Laporan Eksternal'));
-          items.add(pw.SizedBox(height: 12));
+    // 1. Kop Surat Resmi
+    items.add(_buildHeaderKop(logoImage, 'Panel Administrator · Laporan Eksternal'));
+    items.add(pw.SizedBox(height: 12));
 
-          // 2. Judul Tengah
-          items.add(
-            pw.Center(
-              child: pw.Column(
-                children: [
-                  pw.Text(
-                    'LAPORAN',
-                    style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: darkText),
-                  ),
-                  pw.Text(
-                    'HASIL SKRINING OBESITAS PENGGUNA APLIKASI OBESIGHT',
-                    style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: darkText),
-                  ),
-                  pw.SizedBox(height: 2),
-                  pw.Text(
-                    'PERIODE $periodRangeUpper',
-                    style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: darkText),
-                  ),
-                ],
-              ),
-            ),
-          );
-          items.add(pw.SizedBox(height: 14));
-
-          // 3. I. PENDAHULUAN
-          items.add(_buildSectionTitle('I. PENDAHULUAN'));
-          items.add(pw.SizedBox(height: 4));
-          items.add(_buildNumberedParagraph(
-            'A. Umum/Latar Belakang: ',
-            'Skrining obesitas merupakan upaya deteksi dini status gizi berdasarkan Indeks Massa Tubuh (IMT) untuk mencegah penyakit akibat kelebihan berat badan.',
-          ));
-          items.add(pw.SizedBox(height: 3));
-          items.add(_buildNumberedParagraph(
-            'B. Landasan Data: ',
-            'Data skrining pengguna aplikasi ObeSight yang tersimpan pada Cloud Firestore dan diolah pada halaman Laporan admin. Data diambil dari ${reportData.selectedPatientsCount} dari ${reportData.totalAvailablePatients} pengguna.',
-          ));
-          items.add(pw.SizedBox(height: 3));
-          items.add(_buildNumberedParagraph(
-            'C. Maksud dan Tujuan: ',
-            'Menyajikan gambaran status gizi pengguna sebagai bahan pertimbangan tindak lanjut pihak terkait.',
-          ));
-          items.add(pw.SizedBox(height: 10));
-
-          // 4. II. KEGIATAN YANG DILAKSANAKAN
-          items.add(_buildSectionTitle('II. KEGIATAN YANG DILAKSANAKAN'));
-          items.add(pw.SizedBox(height: 4));
-          items.add(pw.Text(
-            'Melakukan rekapitulasi hasil skrining obesitas seluruh pengguna terdaftar pada periode laporan, yang meliputi distribusi IMT, tingkat risiko, perbandingan menurut jenis kelamin, usia, dan daerah.',
-            style: const pw.TextStyle(fontSize: 9, height: 1.35),
-          ));
-          items.add(pw.SizedBox(height: 10));
-
-          // 5. III. HASIL YANG DICAPAI
-          items.add(_buildSectionTitle('III. HASIL YANG DICAPAI'));
-          items.add(pw.SizedBox(height: 4));
-
-          // Keterangan Pengantar Tabel 1
-          items.add(pw.Text(
-            'Pada periode ini tercatat ${reportData.totalScreenings} kali skrining dari ${reportData.totalScreenedPatients} pengguna.',
-            style: const pw.TextStyle(fontSize: 8.5),
-          ));
-          items.add(pw.SizedBox(height: 5));
-
-          // Tabel 1: Rekapitulasi skrining (Hanya 2 baris data: Total skrining & Pengguna)
-          items.add(
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  'Tabel 1. Rekapitulasi skrining',
-                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
-                ),
-                pw.SizedBox(height: 3),
-                pw.Table(
-                  border: pw.TableBorder.all(color: borderColor, width: 0.8),
-                  columnWidths: const {
-                    0: pw.FlexColumnWidth(3.5),
-                    1: pw.FlexColumnWidth(1),
-                  },
-                  children: [
-                    _buildTableHeaderRow(['Uraian', 'Jumlah']),
-                    _buildTableRow(['Total skrining', '${reportData.totalScreenings}'], isRightAlign: true),
-                    _buildTableRow(['Pengguna yang melakukan skrining', '${reportData.totalScreenedPatients}'], isRightAlign: true),
-                  ],
-                ),
-              ],
-            ),
-          );
-          items.add(pw.SizedBox(height: 9));
-
-          // Tabel 2: Distribusi IMT menurut kategori (Hitam putih resmi, tanpa proporsi bar / kotak warna)
-          items.add(
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  'Tabel 2. Distribusi IMT menurut kategori',
-                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
-                ),
-                pw.SizedBox(height: 3),
-                _buildEksternalCategoryTable(reportData),
-              ],
-            ),
-          );
-          items.add(pw.SizedBox(height: 9));
-
-          // Tabel 3: Distribusi tingkat risiko
-          items.add(
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  'Tabel 3. Distribusi tingkat risiko',
-                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
-                ),
-                pw.SizedBox(height: 3),
-                _buildRiskTable(reportData),
-              ],
-            ),
-          );
-          items.add(pw.SizedBox(height: 9));
-
-          // Tabel 4: Hasil skrining menurut jenis kelamin (Tanpa stacked bar)
-          final pIns = reportData.perempuanInsufficient;
-          final pNorm = reportData.perempuanNormal;
-          final pOver = reportData.perempuanOverweight;
-          final pObe = reportData.perempuanObesity;
-          final pTotal = pIns + pNorm + pOver + pObe;
-
-          final lIns = reportData.lakiLakiInsufficient;
-          final lNorm = reportData.lakiLakiNormal;
-          final lOver = reportData.lakiLakiOverweight;
-          final lObe = reportData.lakiLakiObesity;
-          final lTotal = lIns + lNorm + lOver + lObe;
-
-          final totWithGender = pTotal + lTotal;
-
-          items.add(
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  'Tabel 4. Hasil skrining menurut jenis kelamin',
-                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
-                ),
-                pw.SizedBox(height: 3),
-                pw.Table(
-                  border: pw.TableBorder.all(color: borderColor, width: 0.8),
-                  columnWidths: const {
-                    0: pw.FlexColumnWidth(2.5),
-                    1: pw.FlexColumnWidth(1.2),
-                    2: pw.FlexColumnWidth(1.2),
-                    3: pw.FlexColumnWidth(1.2),
-                  },
-                  children: [
-                    _buildTableHeaderRow(['Kategori', 'Perempuan', 'Laki-laki', 'Jumlah']),
-                    _buildTableRow(['Insufficient', '$pIns', '$lIns', '${pIns + lIns}'], isRightAlign: true),
-                    _buildTableRow(['Normal', '$pNorm', '$lNorm', '${pNorm + lNorm}'], isRightAlign: true),
-                    _buildTableRow(['Overweight', '$pOver', '$lOver', '${pOver + lOver}'], isRightAlign: true),
-                    _buildTableRow(['Obesitas', '$pObe', '$lObe', '${pObe + lObe}'], isRightAlign: true),
-                    _buildTableRow(['Jumlah', '$pTotal', '$lTotal', '$totWithGender'], isRightAlign: true, isBold: true),
-                  ],
-                ),
-                if (reportData.genderExcludedCount > 0) ...[
-                  pw.SizedBox(height: 2),
-                  pw.Text(
-                    '* Catatan: Jenis kelamin dihitung dari ${reportData.perempuanCount + reportData.lakiLakiCount} pengguna yang datanya tersedia.',
-                    style: pw.TextStyle(fontSize: 7.5, fontStyle: pw.FontStyle.italic, color: mutedText),
-                  ),
-                ],
-              ],
-            ),
-          );
-          items.add(pw.SizedBox(height: 10));
-
-          // Keterangan Filter Wilayah Aktif untuk Usia & Daerah
-          items.add(
+    // 2. Judul Tengah
+    items.add(
+      pw.Center(
+        child: pw.Column(
+          children: [
             pw.Text(
-              reportData.filterDescription,
-              style: pw.TextStyle(fontSize: 8.5, fontStyle: pw.FontStyle.italic, color: mutedText),
+              'LAPORAN',
+              style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: darkText),
             ),
-          );
-          items.add(pw.SizedBox(height: 5));
-
-          // Tabel 5: Distribusi usia
-          items.add(
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  'Tabel 5. Distribusi usia',
-                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
-                ),
-                pw.SizedBox(height: 3),
-                _buildEksternalAgeTable(reportData),
-                if (reportData.ageExcludedCount > 0) ...[
-                  pw.SizedBox(height: 2),
-                  pw.Text(
-                    '* Catatan: Usia dihitung dari ${reportData.totalScreenedPatientsWithAge} pengguna yang datanya tersedia.',
-                    style: pw.TextStyle(fontSize: 7.5, fontStyle: pw.FontStyle.italic, color: mutedText),
-                  ),
-                ],
-              ],
-            ),
-          );
-          items.add(pw.SizedBox(height: 6));
-
-          // Grafik 1: Distribusi usia
-          items.add(
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  'Grafik 1. Distribusi usia',
-                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
-                ),
-                pw.SizedBox(height: 3),
-                _buildEksternalAgeChart(reportData),
-              ],
-            ),
-          );
-          items.add(pw.SizedBox(height: 10));
-
-          // Tabel 6: Distribusi daerah
-          items.add(
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  'Tabel 6. Distribusi daerah',
-                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
-                ),
-                pw.SizedBox(height: 3),
-                _buildEksternalRegionTable(reportData),
-                if (reportData.hasRegionData && reportData.regionExcludedCount > 0) ...[
-                  pw.SizedBox(height: 2),
-                  pw.Text(
-                    '* Catatan: Daerah dihitung dari ${reportData.totalScreenedPatientsWithRegion} pengguna yang datanya tersedia.',
-                    style: pw.TextStyle(fontSize: 7.5, fontStyle: pw.FontStyle.italic, color: mutedText),
-                  ),
-                ],
-              ],
-            ),
-          );
-          items.add(pw.SizedBox(height: 6));
-
-          // Grafik 2: Distribusi daerah
-          if (reportData.hasRegionData && reportData.regionChartItems.isNotEmpty) {
-            items.add(
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                    'Grafik 2. Distribusi daerah',
-                    style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
-                  ),
-                  pw.SizedBox(height: 3),
-                  _buildEksternalRegionChart(reportData),
-                ],
-              ),
-            );
-            items.add(pw.SizedBox(height: 10));
-          }
-
-          // 6. IV. KESIMPULAN DAN SARAN
-          items.add(_buildSectionTitle('IV. KESIMPULAN DAN SARAN'));
-          items.add(pw.SizedBox(height: 3));
-          items.add(
-            pw.RichText(
-              text: pw.TextSpan(
-                style: const pw.TextStyle(fontSize: 9, height: 1.35),
-                children: [
-                  pw.TextSpan(text: 'Kesimpulan: ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                  pw.TextSpan(text: kesimpulanText),
-                ],
-              ),
-            ),
-          );
-          items.add(pw.SizedBox(height: 3));
-          items.add(
-            pw.RichText(
-              text: pw.TextSpan(
-                style: const pw.TextStyle(fontSize: 9, height: 1.35),
-                children: [
-                  pw.TextSpan(text: 'Saran: ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                  const pw.TextSpan(
-                    text:
-                        'Pengguna dengan kategori overweight dan obesitas dianjurkan memperoleh edukasi gizi dan aktivitas fisik, serta berkonsultasi ke fasilitas kesehatan terdekat.',
-                  ),
-                ],
-              ),
-            ),
-          );
-          items.add(pw.SizedBox(height: 10));
-
-          // 7. V. PENUTUP
-          items.add(_buildSectionTitle('V. PENUTUP'));
-          items.add(pw.SizedBox(height: 3));
-          items.add(
             pw.Text(
-              'Demikian laporan ini disusun berdasarkan data pada sistem ObeSight sebagai bahan informasi dan tindak lanjut.',
-              style: const pw.TextStyle(fontSize: 9),
+              'HASIL SKRINING OBESITAS PENGGUNA APLIKASI OBESIGHT',
+              style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: darkText),
             ),
-          );
-          items.add(pw.SizedBox(height: 14));
+            pw.SizedBox(height: 2),
+            pw.Text(
+              'PERIODE $periodRangeUpper',
+              style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: darkText),
+            ),
+          ],
+        ),
+      ),
+    );
+    items.add(pw.SizedBox(height: 14));
 
-          // 8. Tanda Tangan Pengesahan Dinas (Format Baru: Tanpa Dikeluarkan di, Nama Admin Hanya 1x)
-          final adminNameDisplay = (adminName != null && adminName.trim().isNotEmpty)
-              ? '(${adminName.trim()})'
-              : '(....................)';
+    // 3. I. PENDAHULUAN
+    items.add(_buildSectionTitle('I. PENDAHULUAN'));
+    items.add(pw.SizedBox(height: 4));
+    items.add(_buildNumberedParagraph(
+      'A. Umum/Latar Belakang: ',
+      'Skrining obesitas merupakan upaya deteksi dini status gizi berdasarkan Indeks Massa Tubuh (IMT) untuk mencegah penyakit akibat kelebihan berat badan.',
+    ));
+    items.add(pw.SizedBox(height: 3));
+    items.add(_buildNumberedParagraph(
+      'B. Landasan Data: ',
+      'Data skrining pengguna aplikasi ObeSight yang tersimpan pada Cloud Firestore dan diolah pada halaman Laporan admin. Data mencakup seluruh pengguna terdaftar pada periode laporan.',
+    ));
+    items.add(pw.SizedBox(height: 3));
+    items.add(_buildNumberedParagraph(
+      'C. Maksud dan Tujuan: ',
+      'Menyajikan gambaran status gizi pengguna sebagai bahan pertimbangan tindak lanjut pihak terkait.',
+    ));
+    items.add(pw.SizedBox(height: 10));
 
-          items.add(
-            pw.Align(
-              alignment: pw.Alignment.centerRight,
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text('Pada tanggal : $printedDateStr', style: const pw.TextStyle(fontSize: 9)),
-                  pw.SizedBox(height: 4),
-                  pw.Text('Admin ObeSight', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
-                  pw.SizedBox(height: 32),
-                  pw.Text(adminNameDisplay, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
-                ],
+    // 4. II. KEGIATAN YANG DILAKSANAKAN
+    final selectedSectionNames = <String>[];
+    if (selectedEksternal.contains(ReportEksternalSection.rekapitulasiSkrining)) {
+      selectedSectionNames.add('rekapitulasi skrining');
+    }
+    if (selectedEksternal.contains(ReportEksternalSection.distribusiImt)) {
+      selectedSectionNames.add('distribusi IMT');
+    }
+    if (selectedEksternal.contains(ReportEksternalSection.distribusiTingkatRisiko)) {
+      selectedSectionNames.add('tingkat risiko');
+    }
+    if (selectedEksternal.contains(ReportEksternalSection.distribusiJenisKelamin)) {
+      selectedSectionNames.add('perbandingan menurut jenis kelamin');
+    }
+    if (selectedEksternal.contains(ReportEksternalSection.distribusiUsia)) {
+      selectedSectionNames.add('usia');
+    }
+    if (selectedEksternal.contains(ReportEksternalSection.distribusiDaerah)) {
+      selectedSectionNames.add('daerah');
+    }
+
+    final kegiatanDetails = selectedSectionNames.isNotEmpty
+        ? selectedSectionNames.join(', ')
+        : 'rekapitulasi skrining';
+
+    items.add(_buildSectionTitle('II. KEGIATAN YANG DILAKSANAKAN'));
+    items.add(pw.SizedBox(height: 4));
+    items.add(pw.Text(
+      'Melakukan rekapitulasi hasil skrining obesitas seluruh pengguna terdaftar pada periode laporan, yang meliputi $kegiatanDetails.',
+      style: const pw.TextStyle(fontSize: 9, height: 1.35),
+    ));
+    items.add(pw.SizedBox(height: 10));
+
+    // 5. III. HASIL YANG DICAPAI
+    items.add(_buildSectionTitle('III. HASIL YANG DICAPAI'));
+    items.add(pw.SizedBox(height: 4));
+
+    int tableIndex = 1;
+    int chartIndex = 1;
+
+    // Rekapitulasi Skrining
+    if (selectedEksternal.contains(ReportEksternalSection.rekapitulasiSkrining)) {
+      items.add(pw.Text(
+        'Pada periode ini tercatat ${reportData.totalScreenings} kali skrining dari ${reportData.totalScreenedPatients} pengguna.',
+        style: const pw.TextStyle(fontSize: 8.5),
+      ));
+      items.add(pw.SizedBox(height: 5));
+
+      items.add(
+        pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              'Tabel $tableIndex. Rekapitulasi skrining',
+              style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
+            ),
+            pw.SizedBox(height: 3),
+            pw.Table(
+              border: pw.TableBorder.all(color: borderColor, width: 0.8),
+              columnWidths: const {
+                0: pw.FlexColumnWidth(3.5),
+                1: pw.FlexColumnWidth(1),
+              },
+              children: [
+                _buildTableHeaderRow(['Uraian', 'Jumlah']),
+                _buildTableRow(['Total skrining', '${reportData.totalScreenings}'], isRightAlign: true),
+                _buildTableRow(['Pengguna yang melakukan skrining', '${reportData.totalScreenedPatients}'], isRightAlign: true),
+              ],
+            ),
+          ],
+        ),
+      );
+      items.add(pw.SizedBox(height: 9));
+      tableIndex++;
+    }
+
+    // Distribusi IMT menurut kategori
+    if (selectedEksternal.contains(ReportEksternalSection.distribusiImt)) {
+      items.add(
+        pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              'Tabel $tableIndex. Distribusi IMT menurut kategori',
+              style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
+            ),
+            pw.SizedBox(height: 3),
+            _buildEksternalCategoryTable(reportData),
+          ],
+        ),
+      );
+      items.add(pw.SizedBox(height: 9));
+      tableIndex++;
+    }
+
+    // Distribusi tingkat risiko
+    if (selectedEksternal.contains(ReportEksternalSection.distribusiTingkatRisiko)) {
+      items.add(
+        pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              'Tabel $tableIndex. Distribusi tingkat risiko',
+              style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
+            ),
+            pw.SizedBox(height: 3),
+            _buildRiskTable(reportData),
+          ],
+        ),
+      );
+      items.add(pw.SizedBox(height: 9));
+      tableIndex++;
+    }
+
+    // Hasil skrining menurut jenis kelamin
+    if (selectedEksternal.contains(ReportEksternalSection.distribusiJenisKelamin)) {
+      final pIns = reportData.perempuanInsufficient;
+      final pNorm = reportData.perempuanNormal;
+      final pOver = reportData.perempuanOverweight;
+      final pObe = reportData.perempuanObesity;
+      final pTotal = pIns + pNorm + pOver + pObe;
+
+      final lIns = reportData.lakiLakiInsufficient;
+      final lNorm = reportData.lakiLakiNormal;
+      final lOver = reportData.lakiLakiOverweight;
+      final lObe = reportData.lakiLakiObesity;
+      final lTotal = lIns + lNorm + lOver + lObe;
+
+      final totWithGender = pTotal + lTotal;
+
+      items.add(
+        pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              'Tabel $tableIndex. Hasil skrining menurut jenis kelamin',
+              style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
+            ),
+            pw.SizedBox(height: 3),
+            pw.Table(
+              border: pw.TableBorder.all(color: borderColor, width: 0.8),
+              columnWidths: const {
+                0: pw.FlexColumnWidth(2.5),
+                1: pw.FlexColumnWidth(1.2),
+                2: pw.FlexColumnWidth(1.2),
+                3: pw.FlexColumnWidth(1.2),
+              },
+              children: [
+                _buildTableHeaderRow(['Kategori', 'Perempuan', 'Laki-laki', 'Jumlah']),
+                _buildTableRow(['Insufficient', '$pIns', '$lIns', '${pIns + lIns}'], isRightAlign: true),
+                _buildTableRow(['Normal', '$pNorm', '$lNorm', '${pNorm + lNorm}'], isRightAlign: true),
+                _buildTableRow(['Overweight', '$pOver', '$lOver', '${pOver + lOver}'], isRightAlign: true),
+                _buildTableRow(['Obesitas', '$pObe', '$lObe', '${pObe + lObe}'], isRightAlign: true),
+                _buildTableRow(['Jumlah', '$pTotal', '$lTotal', '$totWithGender'], isRightAlign: true, isBold: true),
+              ],
+            ),
+            if (reportData.genderExcludedCount > 0) ...[
+              pw.SizedBox(height: 2),
+              pw.Text(
+                '* Catatan: Jenis kelamin dihitung dari ${reportData.perempuanCount + reportData.lakiLakiCount} pengguna yang datanya tersedia.',
+                style: pw.TextStyle(fontSize: 7.5, fontStyle: pw.FontStyle.italic, color: mutedText),
               ),
+            ],
+          ],
+        ),
+      );
+      items.add(pw.SizedBox(height: 10));
+      tableIndex++;
+    }
+
+    bool hasFilterDescriptionPrinted = false;
+
+    // Distribusi usia
+    if (selectedEksternal.contains(ReportEksternalSection.distribusiUsia)) {
+      if (!hasFilterDescriptionPrinted) {
+        items.add(
+          pw.Text(
+            reportData.filterDescription,
+            style: pw.TextStyle(fontSize: 8.5, fontStyle: pw.FontStyle.italic, color: mutedText),
+          ),
+        );
+        items.add(pw.SizedBox(height: 5));
+        hasFilterDescriptionPrinted = true;
+      }
+
+      items.add(
+        pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              'Tabel $tableIndex. Distribusi usia',
+              style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
+            ),
+            pw.SizedBox(height: 3),
+            _buildEksternalAgeTable(reportData),
+            if (reportData.ageExcludedCount > 0) ...[
+              pw.SizedBox(height: 2),
+              pw.Text(
+                '* Catatan: Usia dihitung dari ${reportData.totalScreenedPatientsWithAge} pengguna yang datanya tersedia.',
+                style: pw.TextStyle(fontSize: 7.5, fontStyle: pw.FontStyle.italic, color: mutedText),
+              ),
+            ],
+          ],
+        ),
+      );
+      items.add(pw.SizedBox(height: 6));
+      tableIndex++;
+
+      items.add(
+        pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              'Grafik $chartIndex. Distribusi usia',
+              style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
+            ),
+            pw.SizedBox(height: 3),
+            _buildEksternalAgeChart(reportData),
+          ],
+        ),
+      );
+      items.add(pw.SizedBox(height: 10));
+      chartIndex++;
+    }
+
+    // Distribusi daerah
+    if (selectedEksternal.contains(ReportEksternalSection.distribusiDaerah)) {
+      if (!hasFilterDescriptionPrinted) {
+        items.add(
+          pw.Text(
+            reportData.filterDescription,
+            style: pw.TextStyle(fontSize: 8.5, fontStyle: pw.FontStyle.italic, color: mutedText),
+          ),
+        );
+        items.add(pw.SizedBox(height: 5));
+        hasFilterDescriptionPrinted = true;
+      }
+
+      if (!reportData.hasRegionData || reportData.regionRows.isEmpty) {
+        items.add(
+          pw.Text(
+            'Data alamat belum tersedia pada periode ini.',
+            style: pw.TextStyle(fontSize: 8.5, fontStyle: pw.FontStyle.italic, color: darkText),
+          ),
+        );
+        items.add(pw.SizedBox(height: 10));
+      } else {
+        items.add(
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text(
+                'Tabel $tableIndex. Distribusi daerah',
+                style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
+              ),
+              pw.SizedBox(height: 3),
+              _buildEksternalRegionTable(reportData),
+              if (reportData.hasRegionData && reportData.regionExcludedCount > 0) ...[
+                pw.SizedBox(height: 2),
+                pw.Text(
+                  '* Catatan: Daerah dihitung dari ${reportData.totalScreenedPatientsWithRegion} pengguna yang datanya tersedia.',
+                  style: pw.TextStyle(fontSize: 7.5, fontStyle: pw.FontStyle.italic, color: mutedText),
+                ),
+              ],
+            ],
+          ),
+        );
+        items.add(pw.SizedBox(height: 6));
+        tableIndex++;
+
+        if (reportData.regionChartItems.isNotEmpty) {
+          items.add(
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  'Grafik $chartIndex. Distribusi daerah',
+                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: darkText),
+                ),
+                pw.SizedBox(height: 3),
+                _buildEksternalRegionChart(reportData),
+              ],
             ),
           );
+          items.add(pw.SizedBox(height: 10));
+          chartIndex++;
+        }
+      }
+    }
 
-          return items;
+    // 6. IV. KESIMPULAN DAN SARAN
+    items.add(_buildSectionTitle('IV. KESIMPULAN DAN SARAN'));
+    items.add(pw.SizedBox(height: 3));
+    items.add(
+      pw.RichText(
+        text: pw.TextSpan(
+          style: const pw.TextStyle(fontSize: 9, height: 1.35),
+          children: [
+            pw.TextSpan(text: 'Kesimpulan: ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+            pw.TextSpan(text: kesimpulanText),
+          ],
+        ),
+      ),
+    );
+    items.add(pw.SizedBox(height: 3));
+    items.add(
+      pw.RichText(
+        text: pw.TextSpan(
+          style: const pw.TextStyle(fontSize: 9, height: 1.35),
+          children: [
+            pw.TextSpan(text: 'Saran: ', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+            const pw.TextSpan(
+              text:
+                  'Pengguna dengan kategori overweight dan obesitas dianjurkan memperoleh edukasi gizi dan aktivitas fisik, serta berkonsultasi ke fasilitas kesehatan terdekat.',
+            ),
+          ],
+        ),
+      ),
+    );
+    items.add(pw.SizedBox(height: 10));
+
+    // 7. V. PENUTUP
+    items.add(_buildSectionTitle('V. PENUTUP'));
+    items.add(pw.SizedBox(height: 3));
+    items.add(
+      pw.Text(
+        'Demikian laporan ini disusun berdasarkan data pada sistem ObeSight sebagai bahan informasi dan tindak lanjut.',
+        style: const pw.TextStyle(fontSize: 9),
+      ),
+    );
+    items.add(pw.SizedBox(height: 14));
+
+    // 8. Tanda Tangan Pengesahan Dinas (Format Baru: Tanpa Dikeluarkan di, Nama Admin Hanya 1x)
+    final adminNameDisplay = (adminName != null && adminName.trim().isNotEmpty)
+        ? '(${adminName.trim()})'
+        : '(....................)';
+
+    items.add(
+      pw.Align(
+        alignment: pw.Alignment.centerRight,
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text('Pada tanggal : $printedDateStr', style: const pw.TextStyle(fontSize: 9)),
+            pw.SizedBox(height: 4),
+            pw.Text('Admin ObeSight', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 32),
+            pw.Text(adminNameDisplay, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+          ],
+        ),
+      ),
+    );
+
+    return items;
   }
 
   // ===========================================================================
@@ -507,6 +600,7 @@ class AdminReportPdfService {
     final hasSkrining = selected.contains(ReportSection.hasilSkrining);
     final hasTren = selected.contains(ReportSection.trenAktivitas);
     final hasAnalisis = selected.contains(ReportSection.analisisKesimpulan);
+    final hasDaerah = selected.contains(ReportSection.distribusiDaerah);
 
     // Nomor urut bagian laporan dinamis tanpa loncatan
     int partNumber = 1;
@@ -639,6 +733,13 @@ class AdminReportPdfService {
             );
             items.add(pw.SizedBox(height: 4));
             items.add(
+              pw.Text(
+                reportData.filterDescription,
+                style: pw.TextStyle(fontSize: 8, fontStyle: pw.FontStyle.italic, color: mutedText),
+              ),
+            );
+            items.add(pw.SizedBox(height: 4));
+            items.add(
               pw.Row(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
@@ -707,6 +808,48 @@ class AdminReportPdfService {
             );
             items.add(pw.SizedBox(height: 6));
             items.add(_buildNewUserGrowthChart(reportData.newUserTrendPoints, reportData.newUsersCount));
+            items.add(pw.SizedBox(height: 14));
+          }
+
+          // ----------------------------------------------------
+          // Subbagian: Distribusi daerah pengguna (ReportSection.distribusiDaerah)
+          // ----------------------------------------------------
+          if (hasDaerah) {
+            items.add(
+              _buildInternalSectionHeader('${partNumber++}. Distribusi daerah pengguna'),
+            );
+            items.add(pw.SizedBox(height: 4));
+            items.add(
+              pw.Text(
+                reportData.filterDescription,
+                style: pw.TextStyle(fontSize: 8.5, fontStyle: pw.FontStyle.italic, color: mutedText),
+              ),
+            );
+            items.add(pw.SizedBox(height: 5));
+
+            if (!reportData.hasRegionData || reportData.regionRows.isEmpty) {
+              items.add(
+                pw.Text(
+                  'Data alamat belum tersedia pada periode ini.',
+                  style: pw.TextStyle(fontSize: 8.5, fontStyle: pw.FontStyle.italic, color: darkText),
+                ),
+              );
+            } else {
+              items.add(_buildEksternalRegionTable(reportData));
+              if (reportData.regionExcludedCount > 0) {
+                items.add(pw.SizedBox(height: 2));
+                items.add(
+                  pw.Text(
+                    '* Catatan: Daerah dihitung dari ${reportData.totalScreenedPatientsWithRegion} pengguna yang datanya tersedia.',
+                    style: pw.TextStyle(fontSize: 7, fontStyle: pw.FontStyle.italic, color: mutedText),
+                  ),
+                );
+              }
+              if (reportData.regionChartItems.isNotEmpty) {
+                items.add(pw.SizedBox(height: 6));
+                items.add(_buildEksternalRegionChart(reportData));
+              }
+            }
             items.add(pw.SizedBox(height: 14));
           }
 
@@ -1404,17 +1547,9 @@ class AdminReportPdfService {
 
   static pw.Widget _buildEksternalRegionTable(ReportData reportData) {
     if (!reportData.hasRegionData || reportData.regionRows.isEmpty) {
-      return pw.Container(
-        width: double.infinity,
-        padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: pw.BoxDecoration(
-          border: pw.Border.all(color: borderColor, width: 0.8),
-          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
-        ),
-        child: pw.Text(
-          'Data alamat belum tersedia pada periode ini.',
-          style: pw.TextStyle(fontSize: 8.5, fontStyle: pw.FontStyle.italic, color: mutedText),
-        ),
+      return pw.Text(
+        'Data alamat belum tersedia pada periode ini.',
+        style: pw.TextStyle(fontSize: 8.5, fontStyle: pw.FontStyle.italic, color: darkText),
       );
     }
 

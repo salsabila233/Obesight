@@ -525,6 +525,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
+      final now = DateTime.now();
       final service = AdminReportService.instance;
       service.setMockData(
         users: [
@@ -535,14 +536,14 @@ void main() {
             username: 'pasienuji',
             role: UserRole.user,
             gender: 'Perempuan',
-            createdAt: DateTime(2026, 8, 5),
+            createdAt: now.subtract(const Duration(days: 2)),
           ),
         ],
         screenings: [
           ScreeningHistoryItem(
             id: 'scr_test_1',
             userId: 'u_test_1',
-            date: DateTime(2026, 8, 10),
+            date: now.subtract(const Duration(days: 1)),
             bmi: 21.5,
             risk: 'Rendah',
             category: 'Normal Weight',

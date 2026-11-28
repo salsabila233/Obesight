@@ -44,13 +44,15 @@ void main() {
       expect(triwulanDates.end.day, 15);
       expect(triwulanDates.end.month, 11);
 
-      final setahunDates = AdminReportService.resolveReportPeriodDates(
-        ReportPeriod.setahun,
+      final customDates = AdminReportService.resolveReportPeriodDates(
+        ReportPeriod.custom,
         refDate,
+        DateTime(2026, 10, 1),
+        DateTime(2026, 11, 15),
       );
-      expect(setahunDates.days, 365);
-      expect(setahunDates.end.day, 15);
-      expect(setahunDates.end.month, 11);
+      expect(customDates.days, 46);
+      expect(customDates.start.day, 1);
+      expect(customDates.end.day, 15);
     });
   });
 
@@ -159,36 +161,9 @@ void main() {
       skriningData: SkriningData()..aiCategoryTitle = 'Overweight Level 1',
     );
 
-    test('1. Pengguna ber-skrining diurutkan terbaru dulu, lalu tanpa skrining pendaftaran terbaru', () {
+    test('1. Seluruh pengguna terdaftar dihitung tanpa batasan N (userLimit dihapus)', () {
       final config = const ReportConfig(
         period: ReportPeriod.satuBulan,
-        userLimit: 3, // N = 3
-      );
-
-      final report = AdminReportService.computePrintReportData(
-        users: [patientA, patientB, patientC, patientD],
-        allScreenings: [screeningA, screeningB],
-        config: config,
-        referenceDate: refDate,
-      );
-
-      expect(report.totalAvailablePatients, 4);
-      expect(report.selectedPatientsCount, 3);
-      expect(report.isExceedingAvailable, isFalse);
-
-      // Urutan yang diharapkan:
-      // 1. patientB (skrining 14 Nov)
-      // 2. patientA (skrining 10 Nov)
-      // 3. patientC (tanpa skrining, daftar 1 Okt)
-      expect(report.selectedPatients[0].id, 'patient_b');
-      expect(report.selectedPatients[1].id, 'patient_a');
-      expect(report.selectedPatients[2].id, 'patient_c');
-    });
-
-    test('2. N melebihi jumlah pengguna yang tersedia (N > M) menggunakan semua M dan menyalakan flag', () {
-      final config = const ReportConfig(
-        period: ReportPeriod.satuBulan,
-        userLimit: 10, // Diminta 10, hanya ada 4
       );
 
       final report = AdminReportService.computePrintReportData(
@@ -200,24 +175,21 @@ void main() {
 
       expect(report.totalAvailablePatients, 4);
       expect(report.selectedPatientsCount, 4);
-      expect(report.isExceedingAvailable, isTrue);
+      expect(report.isExceedingAvailable, isFalse);
     });
 
-    test('3. Nilai userLimit null berarti mengambil semua pengguna tanpa flag melebihi', () {
-      final config = const ReportConfig(
-        period: ReportPeriod.satuBulan,
-        userLimit: null, // Semua pengguna
+    test('2. Kombinasi unit wilayah dan auto-centang Kota', () {
+      // Jika Provinsi dan Kecamatan dicentang tanpa Kota, otomatis centang Kota
+      final normalized = AdminReportService.normalizeRegionUnits(
+        {ReportRegionUnit.provinsi, ReportRegionUnit.kecamatan},
       );
+      expect(normalized.contains(ReportRegionUnit.kota), isTrue);
+      expect(normalized.length, 3);
 
-      final report = AdminReportService.computePrintReportData(
-        users: [patientA, patientB, patientC, patientD],
-        allScreenings: [screeningA, screeningB],
-        config: config,
-        referenceDate: refDate,
-      );
-
-      expect(report.selectedPatientsCount, 4);
-      expect(report.isExceedingAvailable, isFalse);
+      // Minimal satu unit wilayah
+      final single = AdminReportService.normalizeRegionUnits({ReportRegionUnit.provinsi});
+      expect(single.length, 1);
+      expect(single.contains(ReportRegionUnit.provinsi), isTrue);
     });
   });
 
@@ -395,7 +367,7 @@ void main() {
       expect(sumTrend, report.totalScreenings);
     });
 
-    test('3. Titik data tren skrining untuk Triwulan (7 titik) dan Setahun (12 titik)', () {
+    test('3. Titik data tren skrining untuk Triwulan (7 titik) dan Custom (pengelompokan sesuai hari)', () {
       final triwulanReport = AdminReportService.computePrintReportData(
         users: [patient1, patient2],
         allScreenings: [scr1Old, scr1Latest, scr2],
@@ -404,13 +376,18 @@ void main() {
       );
       expect(triwulanReport.trendPoints.length, 7);
 
-      final setahunReport = AdminReportService.computePrintReportData(
+      final customReport = AdminReportService.computePrintReportData(
         users: [patient1, patient2],
         allScreenings: [scr1Old, scr1Latest, scr2],
-        config: const ReportConfig(period: ReportPeriod.setahun),
+        config: ReportConfig(
+          period: ReportPeriod.custom,
+          customStartDate: refDate.subtract(const Duration(days: 10)),
+          customEndDate: refDate,
+        ),
         referenceDate: refDate,
       );
-      expect(setahunReport.trendPoints.length, 12);
+      // Rentang 11 hari (<= 14 hari) = per hari (11 titik)
+      expect(customReport.trendPoints.length, 11);
     });
   });
 
@@ -1062,7 +1039,7 @@ void main() {
       final configProvKota = const ReportConfig(
         type: ReportType.eksternal,
         period: ReportPeriod.satuBulan,
-        regionLevel: ReportRegionLevel.provinsiKota,
+        selectedRegionUnits: {ReportRegionUnit.provinsi, ReportRegionUnit.kota},
       );
 
       final reportData = AdminReportService.computePrintReportData(

@@ -144,15 +144,17 @@ void main() {
       await tester.tap(find.byIcon(Icons.bar_chart_outlined));
       await tester.pumpAndSettle();
 
-      // a) Filter Tanggal
-      expect(find.text('Semua waktu'), findsWidgets);
+      // a) Filter Tanggal (Bawaan baru: 7 hari terakhir, opsi lama 30 hari & Semua waktu dihapus)
+      expect(find.text('7 hari terakhir'), findsWidgets);
+      expect(find.text('Semua waktu'), findsNothing);
+      expect(find.text('30 hari terakhir'), findsNothing);
 
       // b) 3 Kartu Ringkasan Skrining Dinamis Berdasarkan Data Aktual/Uji
       expect(find.text('Total Skrining'), findsOneWidget);
       expect(find.text('3'), findsWidgets);
       expect(find.text('Pengguna Baru'), findsOneWidget);
       expect(find.textContaining('Rata-rata/Hari'), findsOneWidget);
-      expect(find.text('0,1'), findsOneWidget);
+      expect(find.text('0,4'), findsOneWidget);
 
       // Verifikasi angka statis lama sudah tidak ditampilkan lagi
       expect(find.text('3.456'), findsNothing);
@@ -204,15 +206,20 @@ void main() {
       await tester.pumpAndSettle();
 
       // Ubah filter tanggal ke opsi lain yang memicu fetch
-      await tester.tap(find.text('Semua waktu').first);
+      await tester.tap(find.text('7 hari terakhir').first);
       await tester.pumpAndSettle();
 
-      // Pilih "30 hari terakhir"
-      expect(find.text('30 hari terakhir'), findsWidgets);
-      await tester.tap(find.text('30 hari terakhir').first);
+      // Verifikasi opsi Custom ada, opsi 30 hari & Semua waktu tidak ada
+      expect(find.text('Custom'), findsWidgets);
+      expect(find.text('30 hari terakhir'), findsNothing);
+      expect(find.text('Semua waktu'), findsNothing);
+
+      // Pilih "Bulan ini"
+      expect(find.text('Bulan ini'), findsWidgets);
+      await tester.tap(find.text('Bulan ini').first);
       await tester.pumpAndSettle();
 
-      expect(find.text('30 hari terakhir'), findsWidgets);
+      expect(find.text('Bulan ini'), findsWidgets);
       expect(caughtDetails, isNull);
     });
   });

@@ -295,7 +295,7 @@ extension ReportTypeExtension on ReportType {
 enum ReportPeriod {
   satuBulan, // 30 hari terakhir
   triwulan,  // 90 hari terakhir
-  setahun,   // 365 hari terakhir
+  custom,    // Kustom rentang kalender
 }
 
 extension ReportPeriodExtension on ReportPeriod {
@@ -305,8 +305,8 @@ extension ReportPeriodExtension on ReportPeriod {
         return 'Satu bulan';
       case ReportPeriod.triwulan:
         return 'Triwulan';
-      case ReportPeriod.setahun:
-        return 'Setahun';
+      case ReportPeriod.custom:
+        return 'Custom';
     }
   }
 
@@ -316,13 +316,42 @@ extension ReportPeriodExtension on ReportPeriod {
         return 30;
       case ReportPeriod.triwulan:
         return 90;
-      case ReportPeriod.setahun:
-        return 365;
+      case ReportPeriod.custom:
+        return 0;
     }
   }
 }
 
-/// 8 Bagian laporan yang dapat dipilih untuk Laporan Internal
+/// 6 Bagian laporan yang dapat dipilih untuk Laporan Eksternal
+enum ReportEksternalSection {
+  rekapitulasiSkrining,
+  distribusiImt,
+  distribusiTingkatRisiko,
+  distribusiJenisKelamin,
+  distribusiUsia,
+  distribusiDaerah,
+}
+
+extension ReportEksternalSectionExtension on ReportEksternalSection {
+  String get label {
+    switch (this) {
+      case ReportEksternalSection.rekapitulasiSkrining:
+        return 'Rekapitulasi Skrining';
+      case ReportEksternalSection.distribusiImt:
+        return 'Distribusi IMT';
+      case ReportEksternalSection.distribusiTingkatRisiko:
+        return 'Distribusi Tingkat Risiko';
+      case ReportEksternalSection.distribusiJenisKelamin:
+        return 'Distribusi Jenis Kelamin';
+      case ReportEksternalSection.distribusiUsia:
+        return 'Distribusi Usia';
+      case ReportEksternalSection.distribusiDaerah:
+        return 'Distribusi Daerah';
+    }
+  }
+}
+
+/// 9 Bagian laporan yang dapat dipilih untuk Laporan Internal
 enum ReportSection {
   dataPengguna,
   aktivitasFisik,
@@ -332,6 +361,7 @@ enum ReportSection {
   analisisKesimpulan,
   hasilSkrining,
   polaTidur,
+  distribusiDaerah,
 }
 
 extension ReportSectionExtension on ReportSection {
@@ -353,6 +383,28 @@ extension ReportSectionExtension on ReportSection {
         return 'Hasil Skrining';
       case ReportSection.polaTidur:
         return 'Pola Tidur';
+      case ReportSection.distribusiDaerah:
+        return 'Distribusi Daerah';
+    }
+  }
+}
+
+/// Unit tingkat wilayah untuk checkbox Opsi Wilayah
+enum ReportRegionUnit {
+  provinsi,
+  kota,
+  kecamatan,
+}
+
+extension ReportRegionUnitExtension on ReportRegionUnit {
+  String get label {
+    switch (this) {
+      case ReportRegionUnit.provinsi:
+        return 'Provinsi';
+      case ReportRegionUnit.kota:
+        return 'Kota';
+      case ReportRegionUnit.kecamatan:
+        return 'Kecamatan';
     }
   }
 }
@@ -436,17 +488,33 @@ class ReportRegionRow {
 class ReportConfig {
   final ReportType type;
   final ReportPeriod period;
-  final int? userLimit; // null = Semua pengguna
+  final DateTime? customStartDate;
+  final DateTime? customEndDate;
+  final Set<ReportEksternalSection> selectedEksternalSections;
   final Set<ReportSection> selectedSections;
-  final DateTime? printedDate; // Tanggal cetak (default: hari ini)
-  final ReportRegionLevel regionLevel; // Tingkat wilayah (default: provinsiKota)
+  final Set<ReportRegionUnit> selectedRegionUnits;
   final String? filterProvince; // Filter provinsi (null atau 'Semua provinsi')
   final String? filterCity; // Filter kota (null atau 'Semua kota')
+
+  // Kompatibilitas mundur
+  int? get userLimit => null;
+  DateTime? get printedDate => null;
+
+  ReportRegionLevel get regionLevel => AdminReportService.resolveRegionLevelFromUnits(selectedRegionUnits);
 
   const ReportConfig({
     this.type = ReportType.eksternal,
     this.period = ReportPeriod.satuBulan,
-    this.userLimit,
+    this.customStartDate,
+    this.customEndDate,
+    this.selectedEksternalSections = const {
+      ReportEksternalSection.rekapitulasiSkrining,
+      ReportEksternalSection.distribusiImt,
+      ReportEksternalSection.distribusiTingkatRisiko,
+      ReportEksternalSection.distribusiJenisKelamin,
+      ReportEksternalSection.distribusiUsia,
+      ReportEksternalSection.distribusiDaerah,
+    },
     this.selectedSections = const {
       ReportSection.dataPengguna,
       ReportSection.aktivitasFisik,
@@ -456,9 +524,12 @@ class ReportConfig {
       ReportSection.analisisKesimpulan,
       ReportSection.hasilSkrining,
       ReportSection.polaTidur,
+      ReportSection.distribusiDaerah,
     },
-    this.printedDate,
-    this.regionLevel = ReportRegionLevel.provinsiKota,
+    this.selectedRegionUnits = const {
+      ReportRegionUnit.provinsi,
+      ReportRegionUnit.kota,
+    },
     this.filterProvince,
     this.filterCity,
   });
@@ -466,20 +537,31 @@ class ReportConfig {
   ReportConfig copyWith({
     ReportType? type,
     ReportPeriod? period,
-    int? Function()? userLimit,
+    DateTime? Function()? customStartDate,
+    DateTime? Function()? customEndDate,
+    Set<ReportEksternalSection>? selectedEksternalSections,
     Set<ReportSection>? selectedSections,
-    DateTime? Function()? printedDate,
+    Set<ReportRegionUnit>? selectedRegionUnits,
     ReportRegionLevel? regionLevel,
     String? Function()? filterProvince,
     String? Function()? filterCity,
+    int? Function()? userLimit,
+    DateTime? Function()? printedDate,
   }) {
+    Set<ReportRegionUnit>? newUnits = selectedRegionUnits;
+    if (newUnits == null && regionLevel != null) {
+      newUnits = AdminReportService.resolveUnitsFromRegionLevel(regionLevel);
+    }
     return ReportConfig(
       type: type ?? this.type,
       period: period ?? this.period,
-      userLimit: userLimit != null ? userLimit() : this.userLimit,
+      customStartDate: customStartDate != null ? customStartDate() : this.customStartDate,
+      customEndDate: customEndDate != null ? customEndDate() : this.customEndDate,
+      selectedEksternalSections: selectedEksternalSections ?? this.selectedEksternalSections,
       selectedSections: selectedSections ?? this.selectedSections,
-      printedDate: printedDate != null ? printedDate() : this.printedDate,
-      regionLevel: regionLevel ?? this.regionLevel,
+      selectedRegionUnits: newUnits != null
+          ? AdminReportService.normalizeRegionUnits(newUnits)
+          : this.selectedRegionUnits,
       filterProvince: filterProvince != null ? filterProvince() : this.filterProvince,
       filterCity: filterCity != null ? filterCity() : this.filterCity,
     );
@@ -842,10 +924,61 @@ class AdminReportService {
     return rounded.toStringAsFixed(1).replaceAll('.', ',');
   }
 
+  /// Normalisasi kumpulan unit wilayah agar memenuhi aturan:
+  /// - Minimal 1 terpilih (default jika kosong: Provinsi dan Kota)
+  /// - Jika Provinsi dan Kecamatan dicentang tanpa Kota, otomatis centang juga Kota
+  static Set<ReportRegionUnit> normalizeRegionUnits(Set<ReportRegionUnit> units) {
+    final result = Set<ReportRegionUnit>.from(units);
+    if (result.contains(ReportRegionUnit.provinsi) &&
+        result.contains(ReportRegionUnit.kecamatan) &&
+        !result.contains(ReportRegionUnit.kota)) {
+      result.add(ReportRegionUnit.kota);
+    }
+    if (result.isEmpty) {
+      result.add(ReportRegionUnit.provinsi);
+      result.add(ReportRegionUnit.kota);
+    }
+    return result;
+  }
+
+  /// Menentukan ReportRegionLevel berdasarkan pilihan unit wilayah
+  static ReportRegionLevel resolveRegionLevelFromUnits(Set<ReportRegionUnit> units) {
+    final norm = normalizeRegionUnits(units);
+    final hasProv = norm.contains(ReportRegionUnit.provinsi);
+    final hasKota = norm.contains(ReportRegionUnit.kota);
+    final hasKec = norm.contains(ReportRegionUnit.kecamatan);
+
+    if (hasProv && hasKota && hasKec) return ReportRegionLevel.provinsiKotaKecamatan;
+    if (hasProv && hasKota) return ReportRegionLevel.provinsiKota;
+    if (hasKota && hasKec) return ReportRegionLevel.kotaKecamatan;
+    if (hasProv) return ReportRegionLevel.provinsi;
+    if (hasKota) return ReportRegionLevel.kota;
+    if (hasKec) return ReportRegionLevel.kecamatan;
+    return ReportRegionLevel.provinsiKota;
+  }
+
+  /// Menentukan `Set<ReportRegionUnit>` berdasarkan ReportRegionLevel
+  static Set<ReportRegionUnit> resolveUnitsFromRegionLevel(ReportRegionLevel level) {
+    switch (level) {
+      case ReportRegionLevel.provinsi:
+        return {ReportRegionUnit.provinsi};
+      case ReportRegionLevel.kota:
+        return {ReportRegionUnit.kota};
+      case ReportRegionLevel.kecamatan:
+        return {ReportRegionUnit.kecamatan};
+      case ReportRegionLevel.provinsiKota:
+        return {ReportRegionUnit.provinsi, ReportRegionUnit.kota};
+      case ReportRegionLevel.kotaKecamatan:
+        return {ReportRegionUnit.kota, ReportRegionUnit.kecamatan};
+      case ReportRegionLevel.provinsiKotaKecamatan:
+        return {ReportRegionUnit.provinsi, ReportRegionUnit.kota, ReportRegionUnit.kecamatan};
+    }
+  }
+
   /// Menghitung pembagian bucket titik tren aktivitas skrining:
-  /// - 7 hari: 1 titik per hari (Sen, Sel, ...)
-  /// - 30 hari / 1 bulan: per minggu (4 sampai 5 titik) berlabel "Mgg 1", "Mgg 2", ...
-  /// - Rentang lebih panjang / semua waktu: per minggu atau per bulan (maks 12 titik)
+  /// - Rentang <= 14 hari: 1 titik per hari (Sen, Sel, Rab, Kam, Jum, Sab, Min)
+  /// - Rentang 15 sampai 90 hari: per minggu ("Mgg 1", "Mgg 2", ...)
+  /// - Rentang > 90 hari: per bulan ("Jan", "Feb", ...; jika > 12 bulan, per 3 bulan: "3 Bln 1", "3 Bln 2", ...)
   /// - Periode tanpa skrining bernilai 0
   /// - Jumlah total seluruh titik konsisten 100% sama dengan totalScreenings
   static List<ScreeningTrendPoint> calculateTrendPoints({
@@ -905,15 +1038,17 @@ class AdminReportService {
 
     final int daysCount = end.difference(start).inDays + 1;
 
-    // A. 7 hari atau kurang: 1 titik per hari (Sen, Sel, ...)
-    if (daysCount <= 7) {
+    // A. Rentang <= 14 hari: 1 titik per hari (Sen, Sel, ...)
+    if (daysCount <= 14) {
       final points = <ScreeningTrendPoint>[];
       for (int i = 0; i < daysCount; i++) {
         final dayStart = start.add(Duration(days: i));
-        final dayEnd = DateTime(dayStart.year, dayStart.month, dayStart.day, 23, 59, 59, 999);
+        final dayEnd = (i == daysCount - 1)
+            ? end
+            : DateTime(dayStart.year, dayStart.month, dayStart.day, 23, 59, 59, 999);
         final label = dayNames[dayStart.weekday] ?? 'Hari';
 
-        final count = screenings.where((s) => isDateInRange(s.date, dayStart, dayEnd)).length;
+        final count = screenings.where((s) => !s.date.isBefore(dayStart) && !s.date.isAfter(dayEnd)).length;
         points.add(ScreeningTrendPoint(
           label: label,
           count: count,
@@ -924,8 +1059,8 @@ class AdminReportService {
       return points;
     }
 
-    // B. Antara 8 sampai 35 hari (misal 30 hari atau 1 bulan): per minggu ("Mgg 1", "Mgg 2", ...)
-    if (daysCount <= 35) {
+    // B. Rentang 15 sampai 90 hari: tampilkan per minggu ("Mgg 1", "Mgg 2", ...)
+    if (daysCount <= 90) {
       final numWeeks = (daysCount / 7.0).ceil();
       final points = <ScreeningTrendPoint>[];
 
@@ -953,30 +1088,10 @@ class AdminReportService {
       return points;
     }
 
-    // C. Lebih dari 35 hari: per bulan (maksimal ~12 titik) atau per minggu jika pendek
-    if (daysCount <= 84) {
-      final numWeeks = (daysCount / 7.0).ceil();
-      final points = <ScreeningTrendPoint>[];
-      for (int w = 0; w < numWeeks; w++) {
-        final wStart = start.add(Duration(days: w * 7));
-        DateTime wEnd = (w == numWeeks - 1)
-            ? end
-            : DateTime(wStart.year, wStart.month, wStart.day + 6, 23, 59, 59, 999);
-
-        final count = screenings.where((s) {
-          return !s.date.isBefore(wStart) && !s.date.isAfter(wEnd);
-        }).length;
-
-        points.add(ScreeningTrendPoint(
-          label: 'Mgg ${w + 1}',
-          count: count,
-          startDate: wStart,
-          endDate: wEnd,
-        ));
-      }
-      return points;
-    } else {
-      // Per bulan (maksimal 12 bulan)
+    // C. Rentang > 90 hari:
+    final int monthsDiff = (end.year - start.year) * 12 + (end.month - start.month) + 1;
+    if (monthsDiff <= 12) {
+      // Per bulan kalender ("Jan", "Feb", ...)
       final points = <ScreeningTrendPoint>[];
       DateTime currentMonthStart = DateTime(start.year, start.month, 1);
 
@@ -1000,6 +1115,31 @@ class AdminReportService {
         ));
 
         currentMonthStart = nextMonth;
+      }
+      return points;
+    } else {
+      // Lebih dari 12 bulan: kelompokkan per 3 bulan ("3 Bln 1", "3 Bln 2", ...)
+      final int numBuckets = (monthsDiff / 3.0).ceil();
+      final points = <ScreeningTrendPoint>[];
+
+      for (int q = 0; q < numBuckets; q++) {
+        final qMonthStart = DateTime(start.year, start.month + (q * 3), 1);
+        final nextQMonth = DateTime(start.year, start.month + ((q + 1) * 3), 1);
+        final qMonthEnd = nextQMonth.subtract(const Duration(milliseconds: 1));
+
+        final bucketStart = q == 0 ? start : (qMonthStart.isBefore(start) ? start : qMonthStart);
+        final bucketEnd = q == numBuckets - 1 ? end : (qMonthEnd.isAfter(end) ? end : qMonthEnd);
+
+        final count = screenings.where((s) {
+          return !s.date.isBefore(bucketStart) && !s.date.isAfter(bucketEnd);
+        }).length;
+
+        points.add(ScreeningTrendPoint(
+          label: '3 Bln ${q + 1}',
+          count: count,
+          startDate: bucketStart,
+          endDate: bucketEnd,
+        ));
       }
       return points;
     }
@@ -1491,14 +1631,27 @@ class AdminReportService {
   /// Menentukan rentang tanggal kalender sebenarnya untuk periode cetak laporan
   /// - Satu bulan: 30 hari terakhir (inklusif penuh hari ini)
   /// - Triwulan: 90 hari terakhir (inklusif penuh hari ini)
-  /// - Setahun: 365 hari terakhir (inklusif penuh hari ini)
+  /// - Custom: rentang kustom (customStartDate dan customEndDate)
   static ({DateTime start, DateTime end, int days}) resolveReportPeriodDates(
     ReportPeriod period, [
     DateTime? referenceDate,
+    DateTime? customStartDate,
+    DateTime? customEndDate,
   ]) {
+    if (period == ReportPeriod.custom) {
+      final now = referenceDate ?? DateTime.now();
+      final start = customStartDate != null
+          ? DateTime(customStartDate.year, customStartDate.month, customStartDate.day, 0, 0, 0)
+          : DateTime(now.year, now.month, now.day - 29, 0, 0, 0);
+      final end = customEndDate != null
+          ? DateTime(customEndDate.year, customEndDate.month, customEndDate.day, 23, 59, 59, 999)
+          : DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+      final int days = end.difference(start).inDays + 1;
+      return (start: start, end: end, days: days > 0 ? days : 1);
+    }
     final now = referenceDate ?? DateTime.now();
     final end = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
-    final int days = period.daysCount;
+    final int days = period == ReportPeriod.triwulan ? 90 : 30;
     final startDay = DateTime(now.year, now.month, now.day).subtract(Duration(days: days - 1));
     final start = DateTime(startDay.year, startDay.month, startDay.day, 0, 0, 0);
     return (start: start, end: end, days: days);
@@ -1567,7 +1720,7 @@ class AdminReportService {
   /// Pengelompokan titik data tren tanggal untuk cetak laporan:
   /// - Satu bulan: per minggu (5 titik: "Mgg 1", "Mgg 2", "Mgg 3", "Mgg 4", "Mgg 5")
   /// - Triwulan: per 2 minggu (~6 sampai 7 titik)
-  /// - Setahun: per bulan (12 titik: "Jan", "Feb", ... "Des")
+  /// - Custom: pengelompokan adaptif konsisten sesuai calculateTrendPoints
   static List<ScreeningTrendPoint> calculateTrendPointsForDates({
     required List<DateTime> dates,
     required ReportPeriod period,
@@ -1613,34 +1766,23 @@ class AdminReportService {
         }
         return points;
 
-      case ReportPeriod.setahun:
-        const monthNames = [
-          'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-          'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
-        ];
-        final points = <ScreeningTrendPoint>[];
-        DateTime currentMonthStart = DateTime(startDate.year, startDate.month, 1);
-
-        while (!currentMonthStart.isAfter(endDate) && points.length < 12) {
-          final nextMonth = DateTime(currentMonthStart.year, currentMonthStart.month + 1, 1);
-          final currentMonthEnd = nextMonth.subtract(const Duration(milliseconds: 1));
-
-          final bucketStart = currentMonthStart.isBefore(startDate) ? startDate : currentMonthStart;
-          final bucketEnd = currentMonthEnd.isAfter(endDate) ? endDate : currentMonthEnd;
-
-          final label = monthNames[currentMonthStart.month - 1];
-          final count = dates.where((d) => !d.isBefore(bucketStart) && !d.isAfter(bucketEnd)).length;
-
-          points.add(ScreeningTrendPoint(
-            label: label,
-            count: count,
-            startDate: bucketStart,
-            endDate: bucketEnd,
-          ));
-
-          currentMonthStart = nextMonth;
-        }
-        return points;
+      case ReportPeriod.custom:
+        final dummyScreenings = dates
+            .map((d) => ScreeningHistoryItem(
+                  id: 'trend_${d.millisecondsSinceEpoch}',
+                  userId: '',
+                  date: d,
+                  bmi: 0,
+                  risk: 'Rendah',
+                  category: '',
+                  skriningData: SkriningData(),
+                ))
+            .toList();
+        return calculateTrendPoints(
+          screenings: dummyScreenings,
+          startDate: startDate,
+          endDate: endDate,
+        );
     }
   }
 
@@ -1760,11 +1902,13 @@ class AdminReportService {
     int? userLimit,
     String? selectedProvince,
     DateTime? referenceDate,
+    DateTime? customStartDate,
+    DateTime? customEndDate,
   }) {
     final users = _mockUsers ?? _cachedUsers ?? getDefaultMockUsers();
     final allScreenings = _mockScreenings ?? _cachedScreenings ?? getDefaultMockScreenings();
 
-    final periodDates = resolveReportPeriodDates(period, referenceDate);
+    final periodDates = resolveReportPeriodDates(period, referenceDate, customStartDate, customEndDate);
     final startDate = periodDates.start;
     final endDate = periodDates.end;
 
@@ -1801,10 +1945,7 @@ class AdminReportService {
       ..sort((a, b) => (extractUserDate(b) ?? DateTime(1970)).compareTo(extractUserDate(a) ?? DateTime(1970)));
 
     final allSorted = [...sortedScreened, ...sortedUnscreened];
-    final limit = userLimit != null && userLimit > 0
-        ? (userLimit > allSorted.length ? allSorted.length : userLimit)
-        : allSorted.length;
-    final selected = allSorted.take(limit).toList();
+    final selected = allSorted;
 
     final provKeyToDisplay = <String, String>{};
     final cityKeyToDisplay = <String, String>{};
@@ -1869,7 +2010,12 @@ class AdminReportService {
     DateTime? referenceDate,
   }) {
     // 1. Rentang tanggal periode
-    final periodDates = resolveReportPeriodDates(config.period, referenceDate);
+    final periodDates = resolveReportPeriodDates(
+      config.period,
+      referenceDate,
+      config.customStartDate,
+      config.customEndDate,
+    );
     final startDate = periodDates.start;
     final endDate = periodDates.end;
     final daysCount = periodDates.days;
@@ -1915,10 +2061,10 @@ class AdminReportService {
         .where((s) => isDateInRange(s.date, startDate, endDate))
         .toList();
 
-    // 4. Pemilihan N Pengguna (BAGIAN C.2):
+    // 4. Pengurutan Pengguna:
     // - Urutkan pengguna (pasien) berdasarkan tanggal skrining terakhir dalam periode (terbaru dulu);
     // - Yang tanpa skrining pada periode diurutkan setelahnya berdasarkan tanggal daftar terbaru.
-    // - Ambil N pertama.
+    // - Seluruh pengguna terdaftar pada periode laporan disertakan tanpa batasan N.
     final patientsWithScreeningInPeriod = <UserModel, DateTime>{};
     final patientsWithoutScreeningInPeriod = <UserModel>[];
 
@@ -1951,22 +2097,9 @@ class AdminReportService {
       ...sortedUnscreenedPatients,
     ];
 
-    final totalAvailablePatients = sortedPatients.length; // M
-    bool isExceeding = false;
-    int limitN = totalAvailablePatients;
-
-    if (config.userLimit != null) {
-      if (config.userLimit! > totalAvailablePatients) {
-        isExceeding = true;
-        limitN = totalAvailablePatients;
-      } else if (config.userLimit! < 0) {
-        limitN = 0;
-      } else {
-        limitN = config.userLimit!;
-      }
-    }
-
-    final selectedPatients = sortedPatients.take(limitN).toList();
+    final totalAvailablePatients = sortedPatients.length;
+    const bool isExceeding = false;
+    final selectedPatients = sortedPatients;
     final selectedPatientIds = selectedPatients.map((u) => u.id).toSet();
 
     // 5. SEMUA angka laporan dihitung HANYA dari N pengguna terpilih dan skriningnya dalam periode
@@ -3313,11 +3446,12 @@ class AdminReportService {
 
   /// Data mock skrining default untuk offline fallback dan testing lingkungan widget
   static List<ScreeningHistoryItem> getDefaultMockScreenings() {
+    final now = DateTime.now();
     return [
       ScreeningHistoryItem(
         id: 'scr_001',
         userId: 'usr_001',
-        date: DateTime(2026, 8, 10, 10, 0),
+        date: now.subtract(const Duration(days: 1)),
         bmi: 21.8,
         risk: 'Rendah',
         category: 'Normal Weight',
@@ -3330,7 +3464,7 @@ class AdminReportService {
       ScreeningHistoryItem(
         id: 'scr_002',
         userId: 'usr_002',
-        date: DateTime(2026, 8, 12, 14, 30),
+        date: now.subtract(const Duration(days: 3)),
         bmi: 26.1,
         risk: 'Sedang',
         category: 'Overweight Level 1',
@@ -3343,7 +3477,7 @@ class AdminReportService {
       ScreeningHistoryItem(
         id: 'scr_003',
         userId: 'usr_003',
-        date: DateTime(2026, 8, 16, 10, 0),
+        date: now.subtract(const Duration(days: 5)),
         bmi: 22.4,
         risk: 'Rendah',
         category: 'Normal Weight',
@@ -3358,6 +3492,16 @@ class AdminReportService {
 
   /// Data mock default pengguna untuk offline fallback dan testing lingkungan widget
   static List<UserModel> getDefaultMockUsers() {
+    final now = DateTime.now();
+    final d1 = now.subtract(const Duration(days: 1));
+    final d2 = now.subtract(const Duration(days: 3));
+    final d3 = now.subtract(const Duration(days: 5));
+    const months = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    String fmt(DateTime d) => '${d.day} ${months[d.month - 1]} ${d.year}';
+
     return [
       UserModel(
         id: 'usr_001',
@@ -3368,7 +3512,7 @@ class AdminReportService {
         phone: '0893-3421-2098',
         dob: '12 Juli 2003',
         gender: 'Perempuan',
-        joined: '10 Agustus 2026',
+        joined: fmt(d1),
       ),
       UserModel(
         id: 'usr_002',
@@ -3379,7 +3523,7 @@ class AdminReportService {
         phone: '0812-3456-7890',
         dob: '15 Mei 2002',
         gender: 'Perempuan',
-        joined: '10 Januari 2026',
+        joined: fmt(d2),
       ),
       UserModel(
         id: 'usr_003',
@@ -3390,7 +3534,7 @@ class AdminReportService {
         phone: '0813-9876-5432',
         dob: '20 Agustus 1998',
         gender: 'Laki-laki',
-        joined: '15 Agustus 2026',
+        joined: fmt(d3),
       ),
     ];
   }

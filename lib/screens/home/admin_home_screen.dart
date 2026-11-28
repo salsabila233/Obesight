@@ -20,6 +20,7 @@ import '../admin/admin_user_list_screen.dart';
 import '../article/health_article_detail_screen.dart';
 import '../../widgets/article_thumbnail_image.dart';
 import '../../widgets/admin_capsule_bottom_nav.dart';
+import '../../widgets/date_range_dialog.dart';
 
 enum _AdminSettingsSubView { main, changePassword, aboutApp }
 
@@ -101,7 +102,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
   AdminUserStatsPeriod _selectedStatsPeriod = AdminUserStatsPeriod.last7Days;
 
   // Filter Periode & State Halaman Laporan Admin
-  String _selectedLaporanPeriod = 'Semua waktu';
+  String _selectedLaporanPeriod = '7 hari terakhir';
   DateTime? _laporanStartDate;
   DateTime? _laporanEndDate;
   AdminReportData? _adminReportData;
@@ -133,6 +134,10 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
     super.initState();
     _currentIndex = widget.initialIndex;
     _currentUser = widget.user;
+    final now = DateTime.now();
+    _selectedLaporanPeriod = '7 hari terakhir';
+    _laporanStartDate = now.subtract(const Duration(days: 7));
+    _laporanEndDate = now;
     _newPasswordController.addListener(_validatePasswordCriteria);
     _refreshProfile();
     _subscribeToLaporanUpdates();
@@ -217,7 +222,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
   }
 
   void _onLaporanPeriodSelected(String period) {
-    if (period == '__custom__') {
+    if (period == '__custom__' || period == 'Custom') {
       _selectCustomDateRange();
       return;
     }
@@ -232,21 +237,13 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         start = now.subtract(const Duration(days: 7));
         end = now;
         break;
-      case '30 hari terakhir':
-        start = now.subtract(const Duration(days: 30));
-        end = now;
-        break;
       case 'Bulan ini':
         start = DateTime(now.year, now.month, 1);
         end = now;
         break;
-      case 'Semua waktu':
-        start = null;
-        end = null;
-        break;
       default:
-        start = null;
-        end = null;
+        start = now.subtract(const Duration(days: 7));
+        end = now;
     }
 
     setState(() {
@@ -262,16 +259,9 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
   /// Membuka dialog pemilih rentang tanggal kalender kustom untuk laporan
   Future<void> _selectCustomDateRange() async {
     final now = DateTime.now();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     DateTime startInitial =
-        _laporanStartDate ?? now.subtract(const Duration(days: 30));
+        _laporanStartDate ?? now.subtract(const Duration(days: 7));
     DateTime endInitial = _laporanEndDate ?? now;
-    final firstDate = DateTime(2020, 1, 1);
-    final lastDate = DateTime(now.year + 5, 12, 31);
-
-    if (startInitial.isBefore(firstDate)) startInitial = firstDate;
-    if (endInitial.isAfter(lastDate)) endInitial = lastDate;
     if (startInitial.isAfter(endInitial)) startInitial = endInitial;
 
     final initialRange = DateTimeRange(
@@ -279,41 +269,9 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
       end: endInitial,
     );
 
-    final picked = await showDateRangePicker(
+    final picked = await showDateRangeDialog(
       context: context,
-      firstDate: firstDate,
-      lastDate: lastDate,
-      initialDateRange: initialRange,
-      initialEntryMode: DatePickerEntryMode.calendar,
-      helpText: 'Pilih Rentang Tanggal Laporan',
-      cancelText: 'Batal',
-      confirmText: 'Pilih',
-      saveText: 'Simpan',
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: isDark
-                ? const ColorScheme.dark(
-                    primary: Color(0xFF246B4D),
-                    onPrimary: Colors.white,
-                    surface: Color(0xFF1E293B),
-                    onSurface: Colors.white,
-                  )
-                : const ColorScheme.light(
-                    primary: Color(0xFF267352),
-                    onPrimary: Colors.white,
-                    surface: Colors.white,
-                    onSurface: Color(0xFF0F1E36),
-                  ),
-            dialogTheme: DialogThemeData(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-              ),
-            ),
-          ),
-          child: child!,
-        );
-      },
+      initialRange: initialRange,
     );
 
     if (picked != null) {
@@ -335,11 +293,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         999,
       );
 
-      final formatStart =
-          '${start.day.toString().padLeft(2, '0')}/${start.month.toString().padLeft(2, '0')}/${start.year}';
-      final formatEnd =
-          '${end.day.toString().padLeft(2, '0')}/${end.month.toString().padLeft(2, '0')}/${end.year}';
-      final label = '$formatStart - $formatEnd';
+      final label = AdminReportService.formatReportPeriodRange(start, end);
 
       setState(() {
         _selectedLaporanPeriod = label;
@@ -2950,9 +2904,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         onSelected: _onLaporanPeriodSelected,
         itemBuilder: (context) => [
           _buildPopupPeriodItem('7 hari terakhir', isDark),
-          _buildPopupPeriodItem('30 hari terakhir', isDark),
           _buildPopupPeriodItem('Bulan ini', isDark),
-          _buildPopupPeriodItem('Semua waktu', isDark),
           const PopupMenuDivider(height: 8),
           _buildPopupCustomItem(isDark),
         ],
@@ -3038,9 +2990,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
   PopupMenuItem<String> _buildPopupCustomItem(bool isDark) {
     const presets = [
       '7 hari terakhir',
-      '30 hari terakhir',
       'Bulan ini',
-      'Semua waktu',
     ];
     final isCustomSelected = !presets.contains(_selectedLaporanPeriod);
 
@@ -3062,8 +3012,8 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                 Expanded(
                   child: Text(
                     isCustomSelected
-                        ? 'Kustom ($_selectedLaporanPeriod)'
-                        : 'Kustom (Pilih Tanggal Sendiri)',
+                        ? 'Custom ($_selectedLaporanPeriod)'
+                        : 'Custom',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
@@ -3345,9 +3295,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         onSelected: _onLaporanPeriodSelected,
         itemBuilder: (context) => [
           _buildPopupPeriodItem('7 hari terakhir', isDark),
-          _buildPopupPeriodItem('30 hari terakhir', isDark),
           _buildPopupPeriodItem('Bulan ini', isDark),
-          _buildPopupPeriodItem('Semua waktu', isDark),
           const PopupMenuDivider(height: 8),
           _buildPopupCustomItem(isDark),
         ],
