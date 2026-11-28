@@ -973,7 +973,7 @@ class AdminReportPdfService {
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text('Pada tanggal : $printedDateWithDayStr', style: const pw.TextStyle(fontSize: 9)),
+                    pw.Text(printedDateWithDayStr, style: const pw.TextStyle(fontSize: 9)),
                     pw.SizedBox(height: 36),
                     pw.Text('(Admin ObeSight)', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
                   ],
@@ -1156,13 +1156,12 @@ class AdminReportPdfService {
     ];
 
     final rows = <pw.TableRow>[
-      _buildTableHeaderRow(['Kategori', 'Orang', '%', 'Proporsi']),
+      _buildTableHeaderRow(['Kategori', 'Orang', '%']),
     ];
 
     for (final cfg in configs) {
       final count = reportData.obesityCounts[cfg.$1] ?? 0;
       final pct = reportData.obesityPercentages[cfg.$1] ?? 0.0;
-      final barWidth = (pct / 100.0) * 140.0;
 
       rows.add(
         pw.TableRow(
@@ -1187,22 +1186,10 @@ class AdminReportPdfService {
             ),
             pw.Padding(
               padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              child: pw.Text(AdminReportService.formatPercentage(pct).replaceAll('%', ''), textAlign: pw.TextAlign.right, style: const pw.TextStyle(fontSize: 8)),
-            ),
-            pw.Padding(
-              padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              child: pw.Align(
-                alignment: pw.Alignment.centerLeft,
-                child: barWidth > 0
-                    ? pw.Container(
-                        width: barWidth,
-                        height: 6,
-                        decoration: pw.BoxDecoration(
-                          color: cfg.$3,
-                          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(1.5)),
-                        ),
-                      )
-                    : pw.Container(height: 6),
+              child: pw.Text(
+                AdminReportService.formatPercentage(pct).replaceAll('%', ''),
+                textAlign: pw.TextAlign.right,
+                style: const pw.TextStyle(fontSize: 8),
               ),
             ),
           ],
@@ -1226,10 +1213,6 @@ class AdminReportPdfService {
             padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             child: pw.Text('100', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
           ),
-          pw.Padding(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-            child: pw.Container(),
-          ),
         ],
       ),
     );
@@ -1237,10 +1220,9 @@ class AdminReportPdfService {
     return pw.Table(
       border: pw.TableBorder.all(color: borderColor, width: 0.8),
       columnWidths: const {
-        0: pw.FlexColumnWidth(2.8),
+        0: pw.FlexColumnWidth(3.2),
         1: pw.FlexColumnWidth(1),
         2: pw.FlexColumnWidth(1),
-        3: pw.FlexColumnWidth(2.6),
       },
       children: rows,
     );
