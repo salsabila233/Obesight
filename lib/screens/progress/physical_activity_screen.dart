@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../models/screening_history_model.dart';
 import '../../models/user_model.dart';
@@ -75,8 +75,8 @@ class _PhysicalActivityScreenState extends State<PhysicalActivityScreen> {
     super.dispose();
   }
 
-  void _openDetail(Map<String, dynamic> act, String dateKey) {
-    Navigator.of(context).push(
+  void _openDetail(Map<String, dynamic> act, String dateKey) async {
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ActivityDetailScreen(
           activity: act,
@@ -84,6 +84,11 @@ class _PhysicalActivityScreenState extends State<PhysicalActivityScreen> {
         ),
       ),
     );
+    if (mounted) {
+      final curDateKey = PhysicalActivityService.instance.formatDateKey(_selectedDate);
+      PhysicalActivityService.instance.listenToFirestoreSessions(curDateKey);
+      setState(() {});
+    }
   }
 
   Color _getCategoryColor(String category) {
@@ -830,20 +835,7 @@ class _PhysicalActivityScreenState extends State<PhysicalActivityScreen> {
                 InkWell(
                   borderRadius: BorderRadius.circular(20),
                   onTap: isFuture
-                      ? () {
-                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Progres latihan hanya dapat dicatat untuk tanggal hari ini.',
-                                style: GoogleFonts.poppins(color: Colors.white, fontSize: 13),
-                              ),
-                              backgroundColor: const Color(0xFFEF4444),
-                              behavior: SnackBarBehavior.floating,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                          );
-                        }
+                      ? null
                       : () {
                           PhysicalActivityService.instance.toggleActivity(
                             dateKey: dateKey,

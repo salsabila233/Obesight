@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../../widgets/app_alert.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -809,11 +809,15 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                                   );
                                 }
 
-                                await Navigator.of(context).push(
+                                final nav = Navigator.of(context);
+                                final result = await nav.push(
                                   MaterialPageRoute(
                                     builder: (_) => targetScreen,
                                   ),
                                 );
+                                if (result == true && mounted) {
+                                  nav.pop(true);
+                                }
                               },
                         child: Text(
                           'Mulai',
@@ -948,7 +952,8 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                             children: [
                               GestureDetector(
                                 onTap: () async {
-                                  await Navigator.of(context).push(
+                                  final nav = Navigator.of(context);
+                                  final result = await nav.push(
                                     MaterialPageRoute(
                                       builder: (_) => ActivityTimerScreen(
                                         activity: widget.activity,
@@ -956,6 +961,10 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                                       ),
                                     ),
                                   );
+                                  if (result == true && mounted) {
+                                    nav.pop(true);
+                                    return;
+                                  }
                                   if (mounted) {
                                     setState(() {
                                       _isCardExpanded = false;

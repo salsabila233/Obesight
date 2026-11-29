@@ -54,6 +54,7 @@ class ActivityTimerService extends ChangeNotifier with WidgetsBindingObserver {
   String? _activeSessionId;
   Future<String?>? _startSessionFuture;
   DateTime? _sessionLocalStartTime;
+  bool _isChecklistSaved = false;
 
   // Getters
   String? get activeSessionId => _activeSessionId;
@@ -63,6 +64,7 @@ class ActivityTimerService extends ChangeNotifier with WidgetsBindingObserver {
   int? get selectedPreset => _selectedPreset;
   ActivityTimerStatus get status => _status;
   bool get alarmTriggeredForSession => _alarmTriggeredForSession;
+  bool get isChecklistSaved => _isChecklistSaved;
   bool get isRunning => _status == ActivityTimerStatus.running;
   bool get isPaused => _status == ActivityTimerStatus.paused;
   bool get isCompleted => _status == ActivityTimerStatus.completed;
@@ -444,6 +446,7 @@ class ActivityTimerService extends ChangeNotifier with WidgetsBindingObserver {
   }) {
     ActivityAlarmService.instance.stopAlarm();
     _alarmTriggeredForSession = false;
+    _isChecklistSaved = false;
     _activeSessionId = null;
     _startSessionFuture = null;
     _sessionLocalStartTime = null;
@@ -628,10 +631,15 @@ class ActivityTimerService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Auto-save checklist jika memenuhi syarat (>= 50% target atau selesai)
   Future<bool> _autoSaveChecklistIfEligible() async {
+    if (_isChecklistSaved) return true;
+
     final act = _activeActivity;
     if (act == null) return false;
     final isRest = act['isRest'] == true;
-    if (isRest) return true; // Istirahat tidak memiliki checklist aktivitas fisik
+    if (isRest) {
+      _isChecklistSaved = true;
+      return true;
+    }
 
     final actId = act['id'] as String? ?? '';
     final dKey = _dateKey ?? PhysicalActivityService.instance.todayKey;
@@ -640,6 +648,12 @@ class ActivityTimerService extends ChangeNotifier with WidgetsBindingObserver {
     if (PhysicalActivityService.isFutureDateKey(dKey)) {
       debugPrint('[ActivityTimerService] Menolak autoSaveChecklist: tanggal mendatang ($dKey). Progres hanya dapat dicatat untuk hari ini.');
       return false;
+    }
+
+    // Jika checklist sudah terisi di PhysicalActivityService, anggap sudah selesai
+    if (actId.isNotEmpty && PhysicalActivityService.instance.isCompleted(dKey, actId)) {
+      _isChecklistSaved = true;
+      return true;
     }
 
     if (actId.isNotEmpty && meetsMinimum50Percent) {
@@ -666,12 +680,19 @@ class ActivityTimerService extends ChangeNotifier with WidgetsBindingObserver {
           localStartTime: startTime,
         );
       } else {
-        success = await PhysicalActivityService.instance.completeActivity(
-          dKey,
-          actId,
+        // Buat ID sesi baru langsung untuk menghindari kueri composite indeks Firestore
+        final autoSessionId = 'sesi_${DateTime.now().millisecondsSinceEpoch}';
+        success = await PhysicalActivityService.instance.finishSession(
+          sessionId: autoSessionId,
           activity: act,
           elapsedSeconds: elapsedSeconds,
+          dateKey: dKey,
+          localStartTime: startTime,
         );
+      }
+
+      if (success) {
+        _isChecklistSaved = true;
       }
 
       // Bersihkan sesi aktif setelah selesai
@@ -687,6 +708,23 @@ class ActivityTimerService extends ChangeNotifier with WidgetsBindingObserver {
   /// Menyelesaikan sesi secara manual (tombol Selesaikan Aktivitas)
   /// Mengembalikan true jika valid (>= 50%) dan berhasil simpan, false jika tidak valid (< 50%) atau gagal simpan
   Future<bool> finishManually() async {
+    final dKey = _dateKey ?? PhysicalActivityService.instance.todayKey;
+    final actId = _activeActivity?['id'] as String? ?? '';
+    final isRest = _activeActivity?['isRest'] == true;
+
+    // Fast-path: jika sudah tersimpan atau sudah komplit di service, langsung sukses
+    if (_isChecklistSaved || (!isRest && actId.isNotEmpty && PhysicalActivityService.instance.isCompleted(dKey, actId))) {
+      _isChecklistSaved = true;
+      _status = ActivityTimerStatus.completed;
+      _stopTicker();
+      _cancelAllNotifications();
+      ActivityAlarmService.instance.stopAlarm();
+      _segmentStartTime = null;
+      _clearSessionFromStorage();
+      notifyListeners();
+      return true;
+    }
+
     // Kumpulkan durasi terkini
     if (_status == ActivityTimerStatus.running && _segmentStartTime != null) {
       final diff = DateTime.now().difference(_segmentStartTime!).inSeconds;
@@ -698,8 +736,6 @@ class ActivityTimerService extends ChangeNotifier with WidgetsBindingObserver {
     _segmentStartTime = null;
 
     final isEligible = meetsMinimum50Percent;
-    final dKey = _dateKey ?? PhysicalActivityService.instance.todayKey;
-    final isRest = _activeActivity?['isRest'] == true;
 
     if (!isRest && PhysicalActivityService.isFutureDateKey(dKey)) {
       debugPrint('[ActivityTimerService] Menolak finishManually: tanggal mendatang ($dKey).');
@@ -723,12 +759,8 @@ class ActivityTimerService extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Membatalkan dan mereset timer
-  void cancelSession() {
-    final sid = _activeSessionId;
-    if (sid != null) {
-      PhysicalActivityService.instance.cancelSession(sessionId: sid);
-    }
+  /// Mereset timer secara aman tanpa membatalkan riwayat yang sudah selesai
+  void resetSession() {
     _activeSessionId = null;
     _startSessionFuture = null;
     _sessionLocalStartTime = null;
@@ -737,6 +769,7 @@ class ActivityTimerService extends ChangeNotifier with WidgetsBindingObserver {
     _cancelAllNotifications();
     ActivityAlarmService.instance.stopAlarm();
     _alarmTriggeredForSession = false;
+    _isChecklistSaved = false;
     _activeActivity = null;
     _dateKey = null;
     _targetDuration = 0;
@@ -746,6 +779,15 @@ class ActivityTimerService extends ChangeNotifier with WidgetsBindingObserver {
     _status = ActivityTimerStatus.idle;
     _clearSessionFromStorage();
     notifyListeners();
+  }
+
+  /// Membatalkan dan mereset timer (hanya membatalkan di Firestore jika belum selesai)
+  void cancelSession() {
+    final sid = _activeSessionId;
+    if (sid != null && _status != ActivityTimerStatus.completed && !_isChecklistSaved) {
+      PhysicalActivityService.instance.cancelSession(sessionId: sid);
+    }
+    resetSession();
   }
 
   void _startTicker() {

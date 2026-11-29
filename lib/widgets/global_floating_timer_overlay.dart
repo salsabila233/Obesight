@@ -42,7 +42,7 @@ class _GlobalFloatingTimerOverlayState extends State<GlobalFloatingTimerOverlay>
 
   void _handleTimerServiceUpdate() {
     final service = ActivityTimerService.instance;
-    if (service.isCompleted && !_hasShownCompletionDialog) {
+    if (service.isCompleted && !_hasShownCompletionDialog && !service.isTimerScreenActive) {
       _hasShownCompletionDialog = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -133,7 +133,7 @@ class _GlobalFloatingTimerOverlayState extends State<GlobalFloatingTimerOverlay>
                   onPressed: () {
                     ActivityAlarmService.instance.stopAlarm();
                     Navigator.pop(dialogCtx);
-                    service.cancelSession();
+                    service.resetSession();
                   },
                   child: Text(
                     'Selesai',

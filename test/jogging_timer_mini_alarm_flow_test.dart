@@ -153,9 +153,10 @@ void main() {
 
       // Floating mini timer is visible in header
       final sec = ActivityTimerService.instance.secondsRemaining;
-      final m = (sec ~/ 60).toString().padLeft(2, '0');
+      final h = (sec ~/ 3600).toString().padLeft(2, '0');
+      final m = ((sec % 3600) ~/ 60).toString().padLeft(2, '0');
       final s = (sec % 60).toString().padLeft(2, '0');
-      expect(find.text('$m:$s'), findsOneWidget);
+      expect(find.text('$h:$m:$s'), findsOneWidget);
 
       ActivityTimerService.instance.cancelSession();
       await tester.pump();
@@ -186,10 +187,10 @@ void main() {
       await tester.pump();
 
       // Mini timer is displayed in top right header
-      expect(find.text('60:00'), findsOneWidget);
+      expect(find.text('01:00:00'), findsOneWidget);
 
       // Tap mini timer to expand into larger card
-      await tester.tap(find.text('60:00'));
+      await tester.tap(find.text('01:00:00'));
       await tester.pumpAndSettle();
 
       // Now larger card is visible with expand icon and linear progress bar
@@ -249,7 +250,7 @@ void main() {
 
       // Dialog is displayed with single Selesai button
       expect(find.text('Waktu Aktivitas Habis'), findsOneWidget);
-      expect(find.text('00:00'), findsWidgets);
+      expect(find.text('00:00:00'), findsWidgets);
       expect(find.text('Selesai'), findsOneWidget);
 
       // Tapping "Selesai" stops alarm and closes dialog
@@ -355,7 +356,7 @@ void main() {
 
       // Floating timer pill is visible
       int sec = ActivityTimerService.instance.secondsRemaining;
-      String formatted = '${(sec ~/ 60).toString().padLeft(2, '0')}:${(sec % 60).toString().padLeft(2, '0')}';
+      String formatted = '${(sec ~/ 3600).toString().padLeft(2, '0')}:${((sec % 3600) ~/ 60).toString().padLeft(2, '0')}:${(sec % 60).toString().padLeft(2, '0')}';
       expect(find.text(formatted), findsOneWidget);
 
       // Pop ActivityDetailScreen -> back to Beranda!
@@ -365,7 +366,7 @@ void main() {
       // Now on Beranda, floating timer is STILL VISIBLE!
       expect(find.text('Beranda Obesight'), findsOneWidget);
       sec = ActivityTimerService.instance.secondsRemaining;
-      formatted = '${(sec ~/ 60).toString().padLeft(2, '0')}:${(sec % 60).toString().padLeft(2, '0')}';
+      formatted = '${(sec ~/ 3600).toString().padLeft(2, '0')}:${((sec % 3600) ~/ 60).toString().padLeft(2, '0')}:${(sec % 60).toString().padLeft(2, '0')}';
       expect(find.text(formatted), findsOneWidget);
 
       // Tap floating pill on Beranda -> expands into card
