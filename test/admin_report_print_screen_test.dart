@@ -121,7 +121,23 @@ void main() {
       expect(find.text('Kota'), findsWidgets);
       expect(find.text('Kecamatan'), findsWidgets);
 
-      // Filter Provinsi, Filter Kota, dan Filter Kecamatan ada di sub-grup
+      // Filter Provinsi, Filter Kota, dan Filter Kecamatan ada di sub-grup ketika Distribusi Daerah dicentang
+      expect(find.text('Filter Provinsi'), findsOneWidget);
+      expect(find.text('Filter Kota'), findsOneWidget);
+      expect(find.text('Filter Kecamatan'), findsOneWidget);
+
+      // Saat Distribusi Daerah di-uncheck (tidak dicentang), dropdown filter wilayah HARUS HILANG
+      await tester.tap(find.text('Distribusi Daerah'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Filter Provinsi'), findsNothing);
+      expect(find.text('Filter Kota'), findsNothing);
+      expect(find.text('Filter Kecamatan'), findsNothing);
+
+      // Saat dicentang kembali, dropdown filter wilayah muncul kembali
+      await tester.tap(find.text('Distribusi Daerah'));
+      await tester.pumpAndSettle();
+
       expect(find.text('Filter Provinsi'), findsOneWidget);
       expect(find.text('Filter Kota'), findsOneWidget);
       expect(find.text('Filter Kecamatan'), findsOneWidget);

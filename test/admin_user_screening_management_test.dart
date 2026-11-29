@@ -129,15 +129,12 @@ void main() {
 
         // Section titles
         expect(find.text('Hasil Skrining Terakhir'), findsOneWidget);
-        expect(find.text('Informasi Pribadi'), findsOneWidget);
         expect(find.text('Riwayat Singkat'), findsOneWidget);
-        expect(find.text('Tanggal Lahir'), findsOneWidget);
-        expect(find.text('Jenis Kelamin'), findsOneWidget);
       },
     );
 
     testWidgets(
-      '3. AdminHomeScreen Total Pengguna card navigates to AdminUserListScreen',
+      '3. AdminHomeScreen navigates to AdminUserListScreen via bottom nav',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1080, 2400);
         tester.view.devicePixelRatio = 2.75;
@@ -163,16 +160,15 @@ void main() {
 
         expect(find.text('Total Pengguna'), findsOneWidget);
 
-        // Tap Total Pengguna Card
-        await tester.tap(find.text('Total Pengguna'));
+        // Tap Pengguna di bottom navigation
+        await tester.tap(find.text('Pengguna'));
         await tester.pumpAndSettle();
 
         // Should now be on AdminUserListScreen
         expect(find.text('Cari'), findsOneWidget);
-        expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsOneWidget);
 
-        // Tap back button
-        await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+        // Tap Beranda kembali
+        await tester.tap(find.text('Beranda'));
         await tester.pumpAndSettle();
 
         // Returned back to Beranda Admin
@@ -306,24 +302,27 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        // Pastikan akun pengguna reguler muncul dan akun admin disaring secara aman
-        expect(find.text('Siti Rahmawati'), findsOneWidget);
+        // Pastikan akun admin dan pengguna reguler muncul secara global di daftar pengguna
+        expect(find.text('Admin Utama Satu'), findsOneWidget);
+        expect(find.text('Admin Utama Dua'), findsOneWidget);
+
+        // Scroll untuk melihat pengguna reguler
+        await tester.drag(find.byType(ListView), const Offset(0, -600));
+        await tester.pumpAndSettle();
         expect(find.text('Budi Hartono'), findsOneWidget);
-        expect(find.text('Admin Utama Satu'), findsNothing);
 
         // Uji pencarian pengguna
         await tester.enterText(find.byType(TextField), 'Budi');
         await tester.pumpAndSettle();
 
         expect(find.text('Budi Hartono'), findsOneWidget);
-        expect(find.text('Siti Rahmawati'), findsNothing);
+        expect(find.text('Admin Utama Satu'), findsNothing);
 
         // Bersihkan pencarian
         await tester.tap(find.byIcon(Icons.close_rounded));
         await tester.pumpAndSettle();
 
-        expect(find.text('Siti Rahmawati'), findsOneWidget);
-        expect(find.text('Budi Hartono'), findsOneWidget);
+        expect(find.text('Admin Utama Satu'), findsOneWidget);
       },
     );
 

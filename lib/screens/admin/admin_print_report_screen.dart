@@ -22,33 +22,38 @@ class AdminPrintReportScreen extends StatefulWidget {
 }
 
 class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
-  ReportConfig _config = const ReportConfig();
+  ReportConfig _config = const ReportConfig(
+    includeProvinsi: true,
+    includeKota: true,
+    includeKecamatan: true,
+  );
   bool _isPrinting = false;
 
-  // Pengaturan wilayah berdiri sendiri untuk Eksternal & Internal (Bagian A.7)
-  bool _eksternalIncludeProvinsi = true;
-  bool _eksternalIncludeKota = true;
-  bool _eksternalIncludeKecamatan = false;
+  // Filter wilayah berdiri sendiri untuk Eksternal & Internal
   String? _eksternalFilterProvinsi;
   String? _eksternalFilterKota;
   String? _eksternalFilterKecamatan;
 
-  bool _internalIncludeProvinsi = true;
-  bool _internalIncludeKota = true;
-  bool _internalIncludeKecamatan = false;
   String? _internalFilterProvinsi;
   String? _internalFilterKota;
   String? _internalFilterKecamatan;
 
-  bool get _currentIncludeProvinsi => _config.type == ReportType.eksternal
-      ? _eksternalIncludeProvinsi
-      : _internalIncludeProvinsi;
-  bool get _currentIncludeKota => _config.type == ReportType.eksternal
-      ? _eksternalIncludeKota
-      : _internalIncludeKota;
-  bool get _currentIncludeKecamatan => _config.type == ReportType.eksternal
-      ? _eksternalIncludeKecamatan
-      : _internalIncludeKecamatan;
+  @override
+  void initState() {
+    super.initState();
+    _loadInitialData();
+  }
+
+  Future<void> _loadInitialData() async {
+    try {
+      await AdminReportService.instance.fetchAdminReportData();
+      if (mounted) {
+        setState(() {});
+      }
+    } catch (e) {
+      debugPrint('[AdminPrintReportScreen] Error preloading report data: $e');
+    }
+  }
 
   String? get _currentFilterProvinsi => _config.type == ReportType.eksternal
       ? _eksternalFilterProvinsi
@@ -111,18 +116,15 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
   void _onTypeSelected(ReportType type) {
     if (_config.type == type) return;
     setState(() {
-      final p = type == ReportType.eksternal ? _eksternalIncludeProvinsi : _internalIncludeProvinsi;
-      final c = type == ReportType.eksternal ? _eksternalIncludeKota : _internalIncludeKota;
-      final k = type == ReportType.eksternal ? _eksternalIncludeKecamatan : _internalIncludeKecamatan;
       final fp = type == ReportType.eksternal ? _eksternalFilterProvinsi : _internalFilterProvinsi;
       final fc = type == ReportType.eksternal ? _eksternalFilterKota : _internalFilterKota;
       final fk = type == ReportType.eksternal ? _eksternalFilterKecamatan : _internalFilterKecamatan;
 
       _config = _config.copyWith(
         type: type,
-        includeProvinsi: p,
-        includeKota: c,
-        includeKecamatan: k,
+        includeProvinsi: true,
+        includeKota: true,
+        includeKecamatan: true,
         filterProvinsi: () => fp,
         filterKota: () => fc,
         filterKecamatan: () => fk,
@@ -154,36 +156,7 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
     });
   }
 
-  void _onRegionLevelToggled(ReportRegionUnit unit, bool isChecked) {
-    final int checkedCount = (_currentIncludeProvinsi ? 1 : 0) +
-        (_currentIncludeKota ? 1 : 0) +
-        (_currentIncludeKecamatan ? 1 : 0);
-    if (!isChecked && checkedCount <= 1) {
-      // Minimal 1 tingkat wilayah harus dicentang. Checkbox terakhir tidak bisa di-uncheck.
-      return;
-    }
 
-    setState(() {
-      if (_config.type == ReportType.eksternal) {
-        if (unit == ReportRegionUnit.provinsi) _eksternalIncludeProvinsi = isChecked;
-        if (unit == ReportRegionUnit.kota) _eksternalIncludeKota = isChecked;
-        if (unit == ReportRegionUnit.kecamatan) _eksternalIncludeKecamatan = isChecked;
-      } else {
-        if (unit == ReportRegionUnit.provinsi) _internalIncludeProvinsi = isChecked;
-        if (unit == ReportRegionUnit.kota) _internalIncludeKota = isChecked;
-        if (unit == ReportRegionUnit.kecamatan) _internalIncludeKecamatan = isChecked;
-      }
-
-      _config = _config.copyWith(
-        includeProvinsi: _currentIncludeProvinsi,
-        includeKota: _currentIncludeKota,
-        includeKecamatan: _currentIncludeKecamatan,
-        filterProvinsi: () => _currentFilterProvinsi,
-        filterKota: () => _currentFilterKota,
-        filterKecamatan: () => _currentFilterKecamatan,
-      );
-    });
-  }
 
   void _onFilterProvinsiChanged(String? val) {
     final clean = (val == null || val.toLowerCase().contains('semua')) ? null : val;
@@ -678,6 +651,10 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
   }
 
   Widget _buildSectionsCheckboxesGrid(bool isDark) {
+    final isDaerahChecked = _config.type == ReportType.eksternal
+        ? _config.selectedEksternalSections.contains(ReportEksternalSection.distribusiDaerah)
+        : _config.selectedSections.contains(ReportSection.distribusiDaerah);
+
     if (_config.type == ReportType.eksternal) {
       const col1 = [
         ReportEksternalSection.rekapitulasiSkrining,
@@ -692,14 +669,23 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
         ReportEksternalSection.distribusiDaerah,
       ];
 
-      return Row(
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: _buildEksternalCheckboxColumn(col1, isDark)),
-          const SizedBox(width: 8),
-          Expanded(child: _buildEksternalCheckboxColumn(col2, isDark)),
-          const SizedBox(width: 8),
-          Expanded(child: _buildEksternalCheckboxColumn(col3, isDark)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _buildEksternalCheckboxColumn(col1, isDark)),
+              const SizedBox(width: 8),
+              Expanded(child: _buildEksternalCheckboxColumn(col2, isDark)),
+              const SizedBox(width: 8),
+              Expanded(child: _buildEksternalCheckboxColumn(col3, isDark)),
+            ],
+          ),
+          if (isDaerahChecked) ...[
+            const SizedBox(height: 12),
+            _buildRegionSubGroup(isDark),
+          ],
         ],
       );
     } else {
@@ -719,14 +705,23 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
         ReportSection.distribusiDaerah,
       ];
 
-      return Row(
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: _buildCheckboxColumn(col1, isDark)),
-          const SizedBox(width: 8),
-          Expanded(child: _buildCheckboxColumn(col2, isDark)),
-          const SizedBox(width: 8),
-          Expanded(child: _buildCheckboxColumn(col3, isDark)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _buildCheckboxColumn(col1, isDark)),
+              const SizedBox(width: 8),
+              Expanded(child: _buildCheckboxColumn(col2, isDark)),
+              const SizedBox(width: 8),
+              Expanded(child: _buildCheckboxColumn(col3, isDark)),
+            ],
+          ),
+          if (isDaerahChecked) ...[
+            const SizedBox(height: 12),
+            _buildRegionSubGroup(isDark),
+          ],
         ],
       );
     }
@@ -736,11 +731,7 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final sec in sections) ...[
-          _buildEksternalCheckboxItem(sec, isDark),
-          if (sec == ReportEksternalSection.distribusiDaerah)
-            _buildRegionSubGroup(isDark),
-        ],
+        for (final sec in sections) _buildEksternalCheckboxItem(sec, isDark),
       ],
     );
   }
@@ -801,11 +792,7 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final sec in sections) ...[
-          _buildCheckboxItem(sec, isDark),
-          if (sec == ReportSection.distribusiDaerah)
-            _buildRegionSubGroup(isDark),
-        ],
+        for (final sec in sections) _buildCheckboxItem(sec, isDark),
       ],
     );
   }
@@ -862,12 +849,8 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
     );
   }
 
-  /// Sub-grup bersarang di bawah Distribusi Daerah (Bagian A)
+  /// Sub-grup dropdown filter wilayah ketika Distribusi Daerah dicentang
   Widget _buildRegionSubGroup(bool isDark) {
-    final isDaerahChecked = _config.type == ReportType.eksternal
-        ? _config.selectedEksternalSections.contains(ReportEksternalSection.distribusiDaerah)
-        : _config.selectedSections.contains(ReportSection.distribusiDaerah);
-
     final regionOptions = AdminReportService.instance.getAvailableRegionOptions(
       period: _config.period,
       customStartDate: _config.customStartDate,
@@ -890,168 +873,123 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
         ? _currentFilterKecamatan!
         : 'Semua Kecamatan';
 
-    return Opacity(
-      opacity: isDaerahChecked ? 1.0 : 0.45,
-      child: IgnorePointer(
-        ignoring: !isDaerahChecked,
-        child: Container(
-          margin: const EdgeInsets.only(top: 4),
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF0F2D1F) : const Color(0xFFE8F5EE),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isDark ? const Color(0xFF1B4D36) : const Color(0xFFCCE8D9),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 1. Provinsi
-              _buildSubLevelCheckbox(
-                unit: ReportRegionUnit.provinsi,
-                label: 'Provinsi',
-                isChecked: _currentIncludeProvinsi,
-                isDark: isDark,
-              ),
-              const SizedBox(height: 3),
-              Text(
-                'Filter Provinsi',
-                style: GoogleFonts.poppins(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w400,
-                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                ),
-              ),
-              const SizedBox(height: 3),
-              Opacity(
-                opacity: _currentIncludeProvinsi ? 1.0 : 0.45,
-                child: _buildCompactDropdown(
-                  isDark: isDark,
-                  isEnabled: isDaerahChecked && _currentIncludeProvinsi,
-                  value: provValue,
-                  items: provOptions,
-                  onChanged: _onFilterProvinsiChanged,
-                ),
-              ),
-              const SizedBox(height: 8),
-
-              // 2. Kota
-              _buildSubLevelCheckbox(
-                unit: ReportRegionUnit.kota,
-                label: 'Kota',
-                isChecked: _currentIncludeKota,
-                isDark: isDark,
-              ),
-              const SizedBox(height: 3),
-              Text(
-                'Filter Kota',
-                style: GoogleFonts.poppins(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w400,
-                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                ),
-              ),
-              const SizedBox(height: 3),
-              Opacity(
-                opacity: _currentIncludeKota ? 1.0 : 0.45,
-                child: _buildCompactDropdown(
-                  isDark: isDark,
-                  isEnabled: isDaerahChecked && _currentIncludeKota,
-                  value: cityValue,
-                  items: cityOptions,
-                  onChanged: _onFilterKotaChanged,
-                ),
-              ),
-              const SizedBox(height: 8),
-
-              // 3. Kecamatan
-              _buildSubLevelCheckbox(
-                unit: ReportRegionUnit.kecamatan,
-                label: 'Kecamatan',
-                isChecked: _currentIncludeKecamatan,
-                isDark: isDark,
-              ),
-              const SizedBox(height: 3),
-              Text(
-                'Filter Kecamatan',
-                style: GoogleFonts.poppins(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w400,
-                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                ),
-              ),
-              const SizedBox(height: 3),
-              Opacity(
-                opacity: _currentIncludeKecamatan ? 1.0 : 0.45,
-                child: _buildCompactDropdown(
-                  isDark: isDark,
-                  isEnabled: isDaerahChecked && _currentIncludeKecamatan,
-                  value: distValue,
-                  items: distOptions,
-                  onChanged: _onFilterKecamatanChanged,
-                ),
-              ),
-            ],
-          ),
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F2D1F) : const Color(0xFFE8F5EE),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark ? const Color(0xFF1B4D36) : const Color(0xFFCCE8D9),
         ),
       ),
-    );
-  }
-
-  Widget _buildSubLevelCheckbox({
-    required ReportRegionUnit unit,
-    required String label,
-    required bool isChecked,
-    required bool isDark,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(4),
-        onTap: () => _onRegionLevelToggled(unit, !isChecked),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
             children: [
-              Container(
-                width: 16,
-                height: 16,
-                decoration: BoxDecoration(
-                  color: isChecked ? const Color(0xFF267352) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(
-                    color: isChecked
-                        ? const Color(0xFF267352)
-                        : (isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1)),
-                    width: 1.5,
-                  ),
-                ),
-                child: isChecked
-                    ? const Icon(
-                        Icons.check_rounded,
-                        size: 11,
-                        color: Colors.white,
-                      )
-                    : null,
+              const Icon(
+                Icons.location_on_rounded,
+                size: 16,
+                color: Color(0xFF267352),
               ),
               const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  label,
-                  style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    fontWeight: isChecked ? FontWeight.w600 : FontWeight.w400,
-                    color: isDark ? Colors.white : const Color(0xFF0F1E36),
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              Text(
+                'Filter Distribusi Daerah',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: isDark ? Colors.white : const Color(0xFF0F1E36),
                 ),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 10),
+
+          // 1. Provinsi
+          Text(
+            'Provinsi',
+            style: GoogleFonts.poppins(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.white : const Color(0xFF0F1E36),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Filter Provinsi',
+            style: GoogleFonts.poppins(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w400,
+              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 4),
+          _buildCompactDropdown(
+            isDark: isDark,
+            isEnabled: true,
+            value: provValue,
+            items: provOptions,
+            onChanged: _onFilterProvinsiChanged,
+          ),
+          const SizedBox(height: 10),
+
+          // 2. Kota
+          Text(
+            'Kota',
+            style: GoogleFonts.poppins(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.white : const Color(0xFF0F1E36),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Filter Kota',
+            style: GoogleFonts.poppins(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w400,
+              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 4),
+          _buildCompactDropdown(
+            isDark: isDark,
+            isEnabled: true,
+            value: cityValue,
+            items: cityOptions,
+            onChanged: _onFilterKotaChanged,
+          ),
+          const SizedBox(height: 10),
+
+          // 3. Kecamatan
+          Text(
+            'Kecamatan',
+            style: GoogleFonts.poppins(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.white : const Color(0xFF0F1E36),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Filter Kecamatan',
+            style: GoogleFonts.poppins(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w400,
+              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 4),
+          _buildCompactDropdown(
+            isDark: isDark,
+            isEnabled: true,
+            value: distValue,
+            items: distOptions,
+            onChanged: _onFilterKecamatanChanged,
+          ),
+        ],
       ),
     );
   }
@@ -1064,8 +1002,8 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
     required ValueChanged<String?> onChanged,
   }) {
     return Container(
-      height: 32,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      height: 38,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
         borderRadius: BorderRadius.circular(8),
@@ -1081,11 +1019,11 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
           isExpanded: true,
           icon: Icon(
             Icons.keyboard_arrow_down_rounded,
-            size: 16,
+            size: 18,
             color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
           ),
           style: GoogleFonts.poppins(
-            fontSize: 10.5,
+            fontSize: 12,
             fontWeight: FontWeight.w500,
             color: isDark ? Colors.white : const Color(0xFF0F1E36),
           ),
@@ -1100,7 +1038,7 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.poppins(
-                  fontSize: 10.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w500,
                   color: isDark ? Colors.white : const Color(0xFF0F1E36),
                 ),

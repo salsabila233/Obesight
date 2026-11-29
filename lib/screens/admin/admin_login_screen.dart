@@ -430,7 +430,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                 // Input Field: Email
                 CustomTextField(
                   label: 'Email Administrator',
-                  hintText: 'adminobesight@gmail.com',
+                  hintText: 'Masukkan email',
                   controller: _emailController,
                   focusNode: _emailFocus,
                   keyboardType: TextInputType.emailAddress,
@@ -442,7 +442,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                     final emailRegex =
                         RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$');
                     if (!emailRegex.hasMatch(value.trim()) && value.trim() != 'admin') {
-                      return 'Format email tidak valid (contoh: adminobesight@gmail.com)';
+                      return 'Format email tidak valid (contoh: email@domain.com)';
                     }
                     return null;
                   },

@@ -82,21 +82,19 @@ class AdminUserService {
   bool get isFirebaseAvailable => Firebase.apps.isNotEmpty;
 
   /// Mendengarkan stream koleksi `users` di Cloud Firestore secara real-time.
-  /// Mendengarkan stream koleksi `users` di Cloud Firestore secara real-time.
-  /// Menampilkan semua akun pasien/pengguna terdaftar.
-  /// Akun dengan role administrator (misal adminobesight@gmail.com) disaring
-  /// agar tidak masuk ke daftar pengguna/pasien.
-  Stream<List<UserModel>> streamUsers() {
+  /// Menampilkan semua akun pengguna terdaftar dari Firebase secara otomatis.
+  Stream<List<UserModel>> streamUsers({bool excludeAdmins = false}) {
     if (!isFirebaseAvailable) {
       return Stream.value(_cachedUsers
           .where((u) =>
               !u.name.toLowerCase().contains("hendra") &&
               !u.email.toLowerCase().contains("hendra") &&
-              !u.isAdmin &&
-              u.role != UserRole.admin &&
-              u.email.toLowerCase() != 'adminobesight@gmail.com' &&
-              !u.email.toLowerCase().contains('adminobesight') &&
-              u.email.toLowerCase() != 'admin@obesight.com')
+              (!excludeAdmins ||
+                  (!u.isAdmin &&
+                      u.role != UserRole.admin &&
+                      u.email.toLowerCase() != 'adminobesight@gmail.com' &&
+                      !u.email.toLowerCase().contains('adminobesight') &&
+                      u.email.toLowerCase() != 'admin@obesight.com')))
           .toList());
     }
 
@@ -115,12 +113,12 @@ class AdminUserService {
             continue;
           }
 
-          // Saring akun dengan role admin (misal adminobesight@gmail.com) agar tidak masuk ke daftar pengguna
-          if (user.isAdmin ||
-              user.role == UserRole.admin ||
-              emailLower == 'adminobesight@gmail.com' ||
-              emailLower.contains('adminobesight') ||
-              emailLower == 'admin@obesight.com') {
+          if (excludeAdmins &&
+              (user.isAdmin ||
+                  user.role == UserRole.admin ||
+                  emailLower == 'adminobesight@gmail.com' ||
+                  emailLower.contains('adminobesight') ||
+                  emailLower == 'admin@obesight.com')) {
             continue;
           }
 
@@ -153,17 +151,21 @@ class AdminUserService {
   }
 
   /// Mengambil data seluruh pengguna secara langsung dari Firestore (server/cache)
-  Future<List<UserModel>> fetchUsers({Source source = Source.serverAndCache}) async {
+  Future<List<UserModel>> fetchUsers({
+    Source source = Source.serverAndCache,
+    bool excludeAdmins = false,
+  }) async {
     if (!isFirebaseAvailable) {
       return _cachedUsers
           .where((u) =>
               !u.name.toLowerCase().contains("hendra") &&
               !u.email.toLowerCase().contains("hendra") &&
-              !u.isAdmin &&
-              u.role != UserRole.admin &&
-              u.email.toLowerCase() != 'adminobesight@gmail.com' &&
-              !u.email.toLowerCase().contains('adminobesight') &&
-              u.email.toLowerCase() != 'admin@obesight.com')
+              (!excludeAdmins ||
+                  (!u.isAdmin &&
+                      u.role != UserRole.admin &&
+                      u.email.toLowerCase() != 'adminobesight@gmail.com' &&
+                      !u.email.toLowerCase().contains('adminobesight') &&
+                      u.email.toLowerCase() != 'admin@obesight.com')))
           .toList();
     }
 
@@ -184,12 +186,12 @@ class AdminUserService {
             continue;
           }
 
-          // Saring akun dengan role admin (misal adminobesight@gmail.com) agar tidak masuk ke daftar pengguna
-          if (user.isAdmin ||
-              user.role == UserRole.admin ||
-              emailLower == 'adminobesight@gmail.com' ||
-              emailLower.contains('adminobesight') ||
-              emailLower == 'admin@obesight.com') {
+          if (excludeAdmins &&
+              (user.isAdmin ||
+                  user.role == UserRole.admin ||
+                  emailLower == 'adminobesight@gmail.com' ||
+                  emailLower.contains('adminobesight') ||
+                  emailLower == 'admin@obesight.com')) {
             continue;
           }
 
@@ -227,12 +229,7 @@ class AdminUserService {
     _cachedUsers = users
         .where((u) =>
             !u.name.toLowerCase().contains("hendra") &&
-            !u.email.toLowerCase().contains("hendra") &&
-            !u.isAdmin &&
-            u.role != UserRole.admin &&
-            u.email.toLowerCase() != 'adminobesight@gmail.com' &&
-            !u.email.toLowerCase().contains('adminobesight') &&
-            u.email.toLowerCase() != 'admin@obesight.com')
+            !u.email.toLowerCase().contains("hendra"))
         .toList();
   }
 
@@ -337,6 +334,70 @@ class AdminUserService {
     }).handleError((error, stackTrace) {
       debugPrint('[AdminUserService] Notice streamUserScreenings error for $cleanId: $error');
       return const <ScreeningHistoryItem>[];
+    });
+  }
+
+  /// Mengambil cache ringkasan skrining pengguna secara instan jika sudah ada di memori
+  UserScreeningSummary? getImmediateCachedSummary(String userId) {
+    final cleanId = userId.trim();
+    if (_mockUserScreenings.containsKey(cleanId)) {
+      final sorted = _mockUserScreenings[cleanId]!;
+      return UserScreeningSummary(
+        totalScreenings: sorted.length,
+        lastScreeningDate: sorted.isNotEmpty ? sorted.first.date : null,
+        latestScreening: sorted.isNotEmpty ? sorted.first : null,
+        hasLoaded: true,
+      );
+    }
+    return _summaryCache[cleanId];
+  }
+
+  /// Mendengarkan ringkasan skrining pengguna secara REAL TIME dari Firebase Firestore
+  Stream<UserScreeningSummary> streamUserScreeningSummary(String userId) {
+    final cleanId = userId.trim();
+    if (!isFirebaseAvailable || cleanId.isEmpty) {
+      if (_mockUserScreenings.containsKey(cleanId)) {
+        final sorted = _mockUserScreenings[cleanId]!;
+        final summary = UserScreeningSummary(
+          totalScreenings: sorted.length,
+          lastScreeningDate: sorted.isNotEmpty ? sorted.first.date : null,
+          latestScreening: sorted.isNotEmpty ? sorted.first : null,
+          hasLoaded: true,
+        );
+        return Stream.value(summary);
+      }
+      final cached = _summaryCache[cleanId] ?? const UserScreeningSummary(totalScreenings: 0, hasLoaded: true);
+      return Stream.value(cached);
+    }
+
+    return _firestore
+        .collection('users')
+        .doc(cleanId)
+        .collection('screenings')
+        .snapshots()
+        .map((snapshot) {
+      final items = <ScreeningHistoryItem>[];
+      for (final doc in snapshot.docs) {
+        try {
+          items.add(ScreeningHistoryItem.fromMap(doc.data()));
+        } catch (e) {
+          debugPrint('[AdminUserService] Notice parse screening doc ${doc.id}: $e');
+        }
+      }
+
+      items.sort((a, b) => b.date.compareTo(a.date));
+
+      final summary = UserScreeningSummary(
+        totalScreenings: items.length,
+        lastScreeningDate: items.isNotEmpty ? items.first.date : null,
+        latestScreening: items.isNotEmpty ? items.first : null,
+        hasLoaded: true,
+      );
+      _summaryCache[cleanId] = summary;
+      return summary;
+    }).handleError((error, stackTrace) {
+      debugPrint('[AdminUserService] Notice streamUserScreeningSummary error for $cleanId: $error');
+      return _summaryCache[cleanId] ?? const UserScreeningSummary(totalScreenings: 0, hasLoaded: true);
     });
   }
 

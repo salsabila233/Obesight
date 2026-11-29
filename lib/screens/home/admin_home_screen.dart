@@ -3846,6 +3846,8 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
       customEndDate: data.endDate ?? _laporanEndDate,
       selectedProvince: _cardFilterProvince,
       selectedCity: _cardFilterCity,
+      users: data.allPatients,
+      allScreenings: data.allScreenings,
     );
 
     final provOptions = ['Semua Provinsi', ...regionOptions.provinces];

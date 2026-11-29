@@ -389,27 +389,21 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                   final query = _searchQuery.trim().toLowerCase();
 
                   final filteredUsers = allUsers.where((u) {
-                    final emailLower = u.email.toLowerCase();
-                    // Saring akun administrator agar tidak masuk sebagai daftar pengguna/pasien
-                    if (u.isAdmin ||
-                        u.role == UserRole.admin ||
-                        emailLower == 'adminobesight@gmail.com' ||
-                        emailLower.contains('adminobesight') ||
-                        emailLower == 'admin@obesight.com') {
-                      return false;
-                    }
-
                     if (query.isEmpty) return true;
+                    final emailLower = u.email.toLowerCase();
                     final nameMatch = u.name.toLowerCase().contains(query);
                     final emailMatch = emailLower.contains(query);
                     final phoneMatch =
                         u.phone != null && u.phone!.contains(query);
                     final usernameMatch =
                         u.username.toLowerCase().contains(query);
+                    final addressMatch =
+                        u.addressDisplay.toLowerCase().contains(query);
                     return nameMatch ||
                         emailMatch ||
                         phoneMatch ||
-                        usernameMatch;
+                        usernameMatch ||
+                        addressMatch;
                   }).toList();
 
                   if (filteredUsers.isEmpty) {
@@ -548,8 +542,10 @@ class _AdminUserCardItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return FutureBuilder<UserScreeningSummary>(
-      future: AdminUserService.instance.getUserScreeningSummary(user.id),
+    return StreamBuilder<UserScreeningSummary>(
+      stream: AdminUserService.instance.streamUserScreeningSummary(user.id),
+      initialData: AdminUserService.instance.getImmediateCachedSummary(user.id) ??
+          const UserScreeningSummary(),
       builder: (context, snapshot) {
         final summary = snapshot.data ?? const UserScreeningSummary();
 

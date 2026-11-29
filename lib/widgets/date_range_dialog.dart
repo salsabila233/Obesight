@@ -99,6 +99,60 @@ class _DateRangeDialogState extends State<_DateRangeDialog> {
     });
   }
 
+  Future<void> _pickStartDate() async {
+    final now = DateTime.now();
+    final initialDate = _startDate ?? now;
+    final effectiveInitial = initialDate.isBefore(widget.firstDate)
+        ? widget.firstDate
+        : (initialDate.isAfter(widget.lastDate) ? widget.lastDate : initialDate);
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: effectiveInitial,
+      firstDate: widget.firstDate,
+      lastDate: widget.lastDate,
+      helpText: 'Pilih Tanggal Mulai',
+      cancelText: 'BATAL',
+      confirmText: 'PILIH',
+    );
+
+    if (picked != null) {
+      setState(() {
+        _startDate = DateTime(picked.year, picked.month, picked.day);
+        if (_endDate != null && _endDate!.isBefore(_startDate!)) {
+          _endDate = null;
+        }
+        _currentMonth = DateTime(picked.year, picked.month, 1);
+      });
+    }
+  }
+
+  Future<void> _pickEndDate() async {
+    final now = DateTime.now();
+    final effectiveFirst = _startDate ?? widget.firstDate;
+    final initialDate = _endDate ?? (_startDate ?? now);
+    final effectiveInitial = initialDate.isBefore(effectiveFirst)
+        ? effectiveFirst
+        : (initialDate.isAfter(widget.lastDate) ? widget.lastDate : initialDate);
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: effectiveInitial,
+      firstDate: effectiveFirst,
+      lastDate: widget.lastDate,
+      helpText: 'Pilih Tanggal Selesai',
+      cancelText: 'BATAL',
+      confirmText: 'PILIH',
+    );
+
+    if (picked != null) {
+      setState(() {
+        _endDate = DateTime(picked.year, picked.month, picked.day);
+        _currentMonth = DateTime(picked.year, picked.month, 1);
+      });
+    }
+  }
+
   void _prevMonth() {
     final prev = DateTime(_currentMonth.year, _currentMonth.month - 1, 1);
     if (!prev.isBefore(DateTime(widget.firstDate.year, widget.firstDate.month, 1))) {
@@ -153,7 +207,7 @@ class _DateRangeDialogState extends State<_DateRangeDialog> {
               ),
               const SizedBox(height: 16),
 
-              // 2. Dua Kotak Ringkas: Mulai & Selesai
+              // 2. Dua Kotak Ringkas: Mulai & Selesai (Bisa diklik untuk memilih tanggal)
               Row(
                 children: [
                   Expanded(
@@ -165,6 +219,7 @@ class _DateRangeDialogState extends State<_DateRangeDialog> {
                       primaryColor: primaryColor,
                       textMuted: textMuted,
                       textDark: textDark,
+                      onTap: _pickStartDate,
                     ),
                   ),
                   Padding(
@@ -184,6 +239,7 @@ class _DateRangeDialogState extends State<_DateRangeDialog> {
                       primaryColor: primaryColor,
                       textMuted: textMuted,
                       textDark: textDark,
+                      onTap: _pickEndDate,
                     ),
                   ),
                 ],
@@ -324,43 +380,65 @@ class _DateRangeDialogState extends State<_DateRangeDialog> {
     required Color primaryColor,
     required Color textMuted,
     required Color textDark,
+    VoidCallback? onTap,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: isSelected
-            ? (isDark ? const Color(0xFF0F2D1F) : const Color(0xFFE8F5EE))
-            : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC)),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isSelected
-              ? primaryColor
-              : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+    return Tooltip(
+      message: 'Klik untuk memilih tanggal ${label.toLowerCase()}',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? (isDark ? const Color(0xFF0F2D1F) : const Color(0xFFE8F5EE))
+                  : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC)),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isSelected
+                    ? primaryColor
+                    : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: GoogleFonts.poppins(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w500,
+                          color: textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        dateText,
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                          color: isSelected ? (isDark ? Colors.white : primaryColor) : textMuted,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.edit_calendar_rounded,
+                  size: 16,
+                  color: isSelected ? primaryColor : textMuted.withValues(alpha: 0.6),
+                ),
+              ],
+            ),
+          ),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: GoogleFonts.poppins(
-              fontSize: 10,
-              fontWeight: FontWeight.w500,
-              color: textMuted,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            dateText,
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-              color: isSelected ? (isDark ? Colors.white : primaryColor) : textMuted,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
       ),
     );
   }

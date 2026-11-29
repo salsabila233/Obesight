@@ -133,8 +133,8 @@ void main() {
 
       // Verify dialog appears with warning and user name
       expect(find.text('Hapus Akun Pengguna?'), findsOneWidget);
-      expect(find.textContaining('Apakah Anda yakin ingin menghapus akun "Pengguna Uji Hapus"'), findsOneWidget);
-      expect(find.text('Hapus Akun'), findsOneWidget);
+      expect(find.textContaining('Apakah kamu yakin ingin menghapus akun "Pengguna Uji Hapus"'), findsOneWidget);
+      expect(find.text('Hapus'), findsOneWidget);
       expect(find.text('Batal'), findsOneWidget);
 
       // Tap 'Batal' to dismiss dialog
@@ -166,8 +166,8 @@ void main() {
 
       service.setMockUsers(sampleUsers);
 
-      final fetched = await service.fetchUsers();
-      // Admin account must NOT appear in the user list
+      final fetched = await service.fetchUsers(excludeAdmins: true);
+      // Admin account must NOT appear in the user list when excludeAdmins is true
       expect(fetched.any((u) => u.email.toLowerCase() == 'adminobesight@gmail.com'), isFalse);
       expect(fetched.any((u) => u.isAdmin || u.role == UserRole.admin), isFalse);
       expect(fetched.any((u) => u.id == 'user_regular'), isTrue);

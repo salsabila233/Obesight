@@ -1420,7 +1420,7 @@ class AdminReportService {
     }
 
     // 1. Filter hanya pasien reguler (non-admin & non-dokter Hendra)
-    final patients = uniqueUsers.where((u) {
+    final allRegularUsers = uniqueUsers.where((u) {
       final nameLower = u.name.toLowerCase();
       final emailLower = u.email.toLowerCase();
       if (nameLower.contains('hendra') || emailLower.contains('hendra')) {
@@ -1433,12 +1433,11 @@ class AdminReportService {
           emailLower == 'admin@obesight.com') {
         return false;
       }
-      // Akun tanpa jenis kelamin dikeluarkan dari seluruh perhitungan Laporan
-      if (normalizeGender(u.gender) == null) {
-        return false;
-      }
       return true;
     }).toList();
+
+    // Filter hanya pasien reguler dengan jenis kelamin terisi (untuk isolasi gender & metriks IMT)
+    final patients = allRegularUsers.where((u) => normalizeGender(u.gender) != null).toList();
 
     // 2. Filter rentang tanggal untuk pendaftaran pengguna
     final filteredPatients = patients.where((u) {
@@ -1678,7 +1677,7 @@ class AdminReportService {
       trendPoints: trendPoints,
       screeningDistributionCounts: screeningDistributionCounts,
       screeningDistributionPercentages: screeningDistributionPercentages,
-      allPatients: patients,
+      allPatients: allRegularUsers,
       allScreenings: validScreenings,
       startDate: startDate,
       endDate: endDate,
@@ -1966,16 +1965,18 @@ class AdminReportService {
     DateTime? referenceDate,
     DateTime? customStartDate,
     DateTime? customEndDate,
+    List<UserModel>? users,
+    List<ScreeningHistoryItem>? allScreenings,
   }) {
-    final users = _mockUsers ?? _cachedUsers ?? getDefaultMockUsers();
-    final allScreenings = _mockScreenings ?? _cachedScreenings ?? getDefaultMockScreenings();
+    final effectiveUsers = users ?? _cachedUsers ?? _mockUsers ?? getDefaultMockUsers();
+    final effectiveScreenings = allScreenings ?? _cachedScreenings ?? _mockScreenings ?? getDefaultMockScreenings();
 
     final periodDates = resolveReportPeriodDates(period, referenceDate, customStartDate, customEndDate);
     final startDate = periodDates.start;
     final endDate = periodDates.end;
 
     final seenUserIds = <String>{};
-    final patients = users.where((u) {
+    final patients = effectiveUsers.where((u) {
       if (u.id.trim().isEmpty || !seenUserIds.add(u.id)) return false;
       final nameLower = u.name.toLowerCase();
       final emailLower = u.email.toLowerCase();
@@ -1985,7 +1986,7 @@ class AdminReportService {
     }).toList();
 
     final seenScreeningIds = <String>{};
-    final screeningsInPeriod = allScreenings
+    final screeningsInPeriod = effectiveScreenings
         .where((s) => s.id.trim().isNotEmpty && seenScreeningIds.add(s.id) && isDateInRange(s.date, startDate, endDate))
         .toList();
 
@@ -2007,7 +2008,9 @@ class AdminReportService {
       ..sort((a, b) => (extractUserDate(b) ?? DateTime(1970)).compareTo(extractUserDate(a) ?? DateTime(1970)));
 
     final allSorted = [...sortedScreened, ...sortedUnscreened];
-    final selected = allSorted;
+    final selected = (userLimit != null && userLimit > 0 && allSorted.length > userLimit)
+        ? allSorted.sublist(0, userLimit)
+        : allSorted;
 
     final provKeyToDisplay = <String, String>{};
     final cityKeyToDisplay = <String, String>{};
@@ -2017,7 +2020,9 @@ class AdminReportService {
     final distKeyToCityKey = <String, String>{};
     final distKeyToProvKey = <String, String>{};
 
-    for (final u in selected) {
+    // Ambil opsi wilayah dari seluruh pengguna yang tersedia di Firebase/database
+    final regionSource = (userLimit != null && userLimit > 0) ? selected : patients;
+    for (final u in regionSource) {
       final addr = parseUserAddress(u);
       final pStr = addr.provinsi?.trim();
       final cStr = addr.kabupatenKota?.trim();
@@ -2101,6 +2106,8 @@ class AdminReportService {
     DateTime? referenceDate,
     DateTime? customStartDate,
     DateTime? customEndDate,
+    List<UserModel>? users,
+    List<ScreeningHistoryItem>? allScreenings,
   }) {
     final opts = getAvailableRegionOptions(
       period: period,
@@ -2109,6 +2116,8 @@ class AdminReportService {
       referenceDate: referenceDate,
       customStartDate: customStartDate,
       customEndDate: customEndDate,
+      users: users,
+      allScreenings: allScreenings,
     );
     return (provinces: opts.provinces, cities: opts.cities);
   }
@@ -3715,6 +3724,9 @@ class AdminReportService {
         phone: '0893-3421-2098',
         dob: '12 Juli 2003',
         gender: 'Perempuan',
+        provinsi: 'Jawa Timur',
+        kabupatenKota: 'Kabupaten Jember',
+        kecamatan: 'Kaliwates',
         joined: fmt(d1),
       ),
       UserModel(
@@ -3726,6 +3738,9 @@ class AdminReportService {
         phone: '0812-3456-7890',
         dob: '15 Mei 2002',
         gender: 'Perempuan',
+        provinsi: 'Jawa Barat',
+        kabupatenKota: 'Kota Bandung',
+        kecamatan: 'Coblong',
         joined: fmt(d2),
       ),
       UserModel(
@@ -3737,6 +3752,9 @@ class AdminReportService {
         phone: '0813-9876-5432',
         dob: '20 Agustus 1998',
         gender: 'Laki-laki',
+        provinsi: 'DKI Jakarta',
+        kabupatenKota: 'Kota Jakarta Selatan',
+        kecamatan: 'Kebayoran Baru',
         joined: fmt(d3),
       ),
     ];

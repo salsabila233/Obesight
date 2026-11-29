@@ -12,6 +12,7 @@ class UserModel {
   final String? photoPath;
   final String? title;
   final String? dob;
+  final int? directAge;
   final String? gender;
   final String? phone;
   final String? address;
@@ -39,6 +40,7 @@ class UserModel {
     this.photoPath,
     this.title,
     this.dob,
+    this.directAge,
     this.gender,
     this.phone,
     this.address,
@@ -72,6 +74,20 @@ class UserModel {
     if (hasStructuredAddress) {
       return 'Kec. ${kecamatan!.trim()}, ${kabupatenKota!.trim()}, ${provinsi!.trim()}';
     }
+    final parts = <String>[];
+    if (kecamatan != null && kecamatan!.trim().isNotEmpty) {
+      final k = kecamatan!.trim();
+      parts.add(k.toLowerCase().startsWith('kec') ? k : 'Kec. $k');
+    }
+    if (kabupatenKota != null && kabupatenKota!.trim().isNotEmpty) {
+      parts.add(kabupatenKota!.trim());
+    }
+    if (provinsi != null && provinsi!.trim().isNotEmpty) {
+      parts.add(provinsi!.trim());
+    }
+    if (parts.isNotEmpty) {
+      return parts.join(', ');
+    }
     if (address != null && address!.trim().isNotEmpty) {
       return address!.trim();
     }
@@ -81,6 +97,20 @@ class UserModel {
   String get addressDisplay {
     if (hasStructuredAddress) {
       return 'Kec. ${kecamatan!.trim()}, ${kabupatenKota!.trim()}, ${provinsi!.trim()}';
+    }
+    final parts = <String>[];
+    if (kecamatan != null && kecamatan!.trim().isNotEmpty) {
+      final k = kecamatan!.trim();
+      parts.add(k.toLowerCase().startsWith('kec') ? k : 'Kec. $k');
+    }
+    if (kabupatenKota != null && kabupatenKota!.trim().isNotEmpty) {
+      parts.add(kabupatenKota!.trim());
+    }
+    if (provinsi != null && provinsi!.trim().isNotEmpty) {
+      parts.add(provinsi!.trim());
+    }
+    if (parts.isNotEmpty) {
+      return parts.join(', ');
     }
     if (address != null && address!.trim().isNotEmpty) {
       return address!.trim();
@@ -97,6 +127,17 @@ class UserModel {
         {'label': 'Kecamatan', 'value': kecamatan!.trim()},
       ];
     }
+    final rows = <Map<String, String>>[];
+    if (provinsi != null && provinsi!.trim().isNotEmpty) {
+      rows.add({'label': 'Provinsi', 'value': provinsi!.trim()});
+    }
+    if (kabupatenKota != null && kabupatenKota!.trim().isNotEmpty) {
+      rows.add({'label': 'Kabupaten/Kota', 'value': kabupatenKota!.trim()});
+    }
+    if (kecamatan != null && kecamatan!.trim().isNotEmpty) {
+      rows.add({'label': 'Kecamatan', 'value': kecamatan!.trim()});
+    }
+    if (rows.isNotEmpty) return rows;
     if (address != null && address!.trim().isNotEmpty) {
       return [
         {'label': 'Alamat', 'value': address!.trim()},
@@ -141,8 +182,23 @@ class UserModel {
     return 'Belum tersedia';
   }
 
-  /// Perkiraan usia dari tanggal lahir jika tersedia
+  /// Normalisasi tampilan jenis kelamin (misal 'L' -> 'Laki-laki', 'P' -> 'Perempuan')
+  String get normalizedGender {
+    if (gender == null) return '';
+    final g = gender!.trim();
+    final lower = g.toLowerCase();
+    if (lower == 'l' || lower == 'laki-laki' || lower == 'laki' || lower == 'pria' || lower == 'male') {
+      return 'Laki-laki';
+    }
+    if (lower == 'p' || lower == 'perempuan' || lower == 'wanita' || lower == 'female') {
+      return 'Perempuan';
+    }
+    return g;
+  }
+
+  /// Perkiraan usia dari direct field Firestore atau dari tanggal lahir
   int? get age {
+    if (directAge != null && directAge! > 0) return directAge;
     if (dob == null || dob!.trim().isEmpty) return null;
     final cleanDob = dob!.trim();
 
@@ -170,13 +226,14 @@ class UserModel {
 
   /// Gabungan jenis kelamin dan usia dengan dot (contoh: "Perempuan • 23 Tahun")
   String get genderAndAgeDotFormatted {
-    final hasGender = gender != null && gender!.trim().isNotEmpty;
+    final effectiveGender = normalizedGender;
+    final hasGender = effectiveGender.isNotEmpty;
     final userAge = age;
 
     if (hasGender && userAge != null) {
-      return '${gender!.trim()} • $userAge Tahun';
+      return '$effectiveGender • $userAge Tahun';
     } else if (hasGender) {
-      return gender!.trim();
+      return effectiveGender;
     } else if (userAge != null) {
       return '$userAge Tahun';
     }
@@ -185,13 +242,14 @@ class UserModel {
 
   /// Gabungan jenis kelamin dan usia (contoh: "Perempuan, 21 tahun" atau "Laki-laki")
   String get genderAndAgeFormatted {
-    final hasGender = gender != null && gender!.trim().isNotEmpty;
+    final effectiveGender = normalizedGender;
+    final hasGender = effectiveGender.isNotEmpty;
     final userAge = age;
 
     if (hasGender && userAge != null) {
-      return '${gender!.trim()}, $userAge tahun';
+      return '$effectiveGender, $userAge tahun';
     } else if (hasGender) {
-      return gender!.trim();
+      return effectiveGender;
     } else if (userAge != null) {
       return '$userAge tahun';
     }
@@ -267,39 +325,96 @@ class UserModel {
         .trim();
     final photo = (map['photoPath'] ?? map['photo_path'])?.toString().trim();
     final title = (map['title'] ?? map['gelar'])?.toString().trim();
-    final dob = (map['dob'] ??
-            map['birthDate'] ??
-            map['tanggalLahir'])
-        ?.toString()
-        .trim();
+
+    final rawAge = map['age'] ?? map['usia'] ?? map['umur'];
+    int? parsedDirectAge;
+    if (rawAge is num) {
+      parsedDirectAge = rawAge.toInt();
+    } else if (rawAge is String) {
+      parsedDirectAge = int.tryParse(rawAge);
+    }
+
+    final rawDob = map['dob'] ??
+        map['birthDate'] ??
+        map['birth_date'] ??
+        map['tanggalLahir'] ??
+        map['tanggal_lahir'] ??
+        map['tglLahir'] ??
+        map['tgl_lahir'] ??
+        map['dateOfBirth'] ??
+        map['date_of_birth'];
+    String? resolvedDob;
+    if (rawDob is Timestamp) {
+      final dt = rawDob.toDate();
+      const months = [
+        'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+      ];
+      resolvedDob = '${dt.day} ${months[dt.month - 1]} ${dt.year}';
+    } else if (rawDob is DateTime) {
+      const months = [
+        'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+      ];
+      resolvedDob = '${rawDob.day} ${months[rawDob.month - 1]} ${rawDob.year}';
+    } else if (rawDob != null) {
+      resolvedDob = rawDob.toString().trim();
+    }
+
     final gender = (map['gender'] ??
             map['jenisKelamin'] ??
+            map['jenis_kelamin'] ??
             map['sex'])
         ?.toString()
         .trim();
     final phone = (map['phone'] ??
             map['phoneNumber'] ??
             map['noTelepon'] ??
-            map['telepon'])
+            map['telepon'] ??
+            map['no_hp'] ??
+            map['noHp'])
         ?.toString()
         .trim();
     final rawAddress = (map['alamat'] ??
             map['address'] ??
             map['userAddress'] ??
-            map['lokasi'])
+            map['lokasi'] ??
+            map['alamatLengkap'] ??
+            map['fullAddress'] ??
+            map['domisili'] ??
+            map['daerah'] ??
+            map['asalDaerah'])
         ?.toString()
         .trim();
-    final provinsi = (map['provinsi'] ?? map['province'])?.toString().trim();
+    final provinsi = (map['provinsi'] ??
+            map['province'] ??
+            map['propinsi'] ??
+            map['prov'] ??
+            map['wilayahProvinsi'] ??
+            map['namaProvinsi'])
+        ?.toString()
+        .trim();
     final provinsiId = (map['provinsiId'] ?? map['provinceId'])?.toString().trim();
     final kabupatenKota = (map['kabupatenKota'] ??
             map['kabupaten_kota'] ??
             map['kabupaten'] ??
             map['kota'] ??
-            map['regency'])
+            map['regency'] ??
+            map['city'] ??
+            map['kab_kota'] ??
+            map['kabKota'] ??
+            map['namaKabupaten'] ??
+            map['namaKota'])
         ?.toString()
         .trim();
     final kabupatenKotaId = (map['kabupatenKotaId'] ?? map['regencyId'])?.toString().trim();
-    final kecamatan = (map['kecamatan'] ?? map['district'])?.toString().trim();
+    final kecamatan = (map['kecamatan'] ??
+            map['district'] ??
+            map['kec'] ??
+            map['subdistrict'] ??
+            map['namaKecamatan'])
+        ?.toString()
+        .trim();
     final kecamatanId = (map['kecamatanId'] ?? map['districtId'])?.toString().trim();
 
     String? resolvedAddress = (rawAddress != null && rawAddress.isNotEmpty) ? rawAddress : null;
@@ -335,7 +450,7 @@ class UserModel {
         ?.toString()
         .trim() ??
         'Rendah';
-    final joined = (map['joined'] ?? map['bergabung'])?.toString().trim();
+    final joined = (map['joined'] ?? map['bergabung'] ?? map['joinedFormatted'])?.toString().trim();
 
     return UserModel(
       id: id,
@@ -346,7 +461,8 @@ class UserModel {
       avatarUrl: (avatar != null && avatar.isNotEmpty) ? avatar : null,
       photoPath: (photo != null && photo.isNotEmpty) ? photo : null,
       title: (title != null && title.isNotEmpty) ? title : null,
-      dob: (dob != null && dob.isNotEmpty) ? dob : null,
+      dob: (resolvedDob != null && resolvedDob.isNotEmpty) ? resolvedDob : null,
+      directAge: parsedDirectAge,
       gender: (gender != null && gender.isNotEmpty) ? gender : null,
       phone: (phone != null && phone.isNotEmpty) ? phone : null,
       address: resolvedAddress,
@@ -381,6 +497,8 @@ class UserModel {
       'photoPath': photoPath ?? '',
       'title': title ?? '',
       'dob': dob ?? '',
+      if (directAge != null) 'age': directAge,
+      if (directAge != null) 'usia': directAge,
       'gender': gender ?? '',
       'phone': phone ?? '',
       'alamat': effectiveAddress,
@@ -411,6 +529,7 @@ class UserModel {
     String? photoPath,
     String? title,
     String? dob,
+    int? directAge,
     String? gender,
     String? phone,
     String? address,
@@ -438,6 +557,7 @@ class UserModel {
       photoPath: photoPath ?? this.photoPath,
       title: title ?? this.title,
       dob: dob ?? this.dob,
+      directAge: directAge ?? this.directAge,
       gender: gender ?? this.gender,
       phone: phone ?? this.phone,
       address: address ?? this.address,
