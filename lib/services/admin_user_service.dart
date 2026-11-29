@@ -82,10 +82,10 @@ class AdminUserService {
   bool get isFirebaseAvailable => Firebase.apps.isNotEmpty;
 
   /// Mendengarkan stream koleksi `users` di Cloud Firestore secara real-time.
-  /// Menampilkan semua akun pengguna terdaftar dari Firebase secara otomatis.
+  /// Menampilkan semua akun pengguna terdaftar dari Firebase secara otomatis, terurut dari A hingga Z.
   Stream<List<UserModel>> streamUsers({bool excludeAdmins = false}) {
     if (!isFirebaseAvailable) {
-      return Stream.value(_cachedUsers
+      final list = _cachedUsers
           .where((u) =>
               !u.name.toLowerCase().contains("hendra") &&
               !u.email.toLowerCase().contains("hendra") &&
@@ -95,7 +95,9 @@ class AdminUserService {
                       u.email.toLowerCase() != 'adminobesight@gmail.com' &&
                       !u.email.toLowerCase().contains('adminobesight') &&
                       u.email.toLowerCase() != 'admin@obesight.com')))
-          .toList());
+          .toList();
+      list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return Stream.value(list);
     }
 
     return _firestore.collection('users').snapshots().map((snapshot) {
@@ -128,19 +130,8 @@ class AdminUserService {
         }
       }
 
-      // Urutkan akun secara konsisten (pendaftaran terbaru terlebih dahulu, atau nama)
-      // agar seluruh admin melihat urutan daftar yang seragam
-      users.sort((a, b) {
-        if (a.createdAt != null && b.createdAt != null) {
-          final comp = b.createdAt!.compareTo(a.createdAt!);
-          if (comp != 0) return comp;
-        } else if (a.createdAt != null) {
-          return -1;
-        } else if (b.createdAt != null) {
-          return 1;
-        }
-        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      });
+      // Urutkan akun pengguna dari A hingga Z
+      users.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
       _cachedUsers = users;
       return users;
@@ -156,7 +147,7 @@ class AdminUserService {
     bool excludeAdmins = false,
   }) async {
     if (!isFirebaseAvailable) {
-      return _cachedUsers
+      final list = _cachedUsers
           .where((u) =>
               !u.name.toLowerCase().contains("hendra") &&
               !u.email.toLowerCase().contains("hendra") &&
@@ -167,6 +158,8 @@ class AdminUserService {
                       !u.email.toLowerCase().contains('adminobesight') &&
                       u.email.toLowerCase() != 'admin@obesight.com')))
           .toList();
+      list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return list;
     }
 
     try {
@@ -201,17 +194,8 @@ class AdminUserService {
         }
       }
 
-      users.sort((a, b) {
-        if (a.createdAt != null && b.createdAt != null) {
-          final comp = b.createdAt!.compareTo(a.createdAt!);
-          if (comp != 0) return comp;
-        } else if (a.createdAt != null) {
-          return -1;
-        } else if (b.createdAt != null) {
-          return 1;
-        }
-        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      });
+      // Urutkan akun pengguna dari A hingga Z
+      users.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
       _cachedUsers = users;
       return users;
@@ -219,6 +203,49 @@ class AdminUserService {
       debugPrint('[AdminUserService] Notice fetchUsers error: $e');
       return _cachedUsers;
     }
+  }
+
+  /// Mendengarkan jumlah seluruh pengguna terdaftar secara real-time
+  Stream<int> streamUsersCount({bool excludeAdmins = false}) {
+    if (!isFirebaseAvailable) {
+      return Stream.value(_cachedUsers
+          .where((u) =>
+              !u.name.toLowerCase().contains("hendra") &&
+              !u.email.toLowerCase().contains("hendra") &&
+              (!excludeAdmins ||
+                  (!u.isAdmin &&
+                      u.role != UserRole.admin &&
+                      u.email.toLowerCase() != 'adminobesight@gmail.com' &&
+                      !u.email.toLowerCase().contains('adminobesight') &&
+                      u.email.toLowerCase() != 'admin@obesight.com')))
+          .length);
+    }
+
+    return _firestore.collection('users').snapshots().map((snapshot) {
+      int count = 0;
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        final nameLower = (data['name'] as String? ?? '').toLowerCase();
+        final emailLower = (data['email'] as String? ?? '').toLowerCase();
+        final role = (data['role'] as String? ?? '').toLowerCase();
+        final isAdmin = data['isAdmin'] == true || role == 'admin';
+
+        if (nameLower.contains('hendra') || emailLower.contains('hendra')) {
+          continue;
+        }
+
+        if (excludeAdmins &&
+            (isAdmin ||
+                emailLower == 'adminobesight@gmail.com' ||
+                emailLower.contains('adminobesight') ||
+                emailLower == 'admin@obesight.com')) {
+          continue;
+        }
+
+        count++;
+      }
+      return count;
+    }).handleError((_) => _cachedUsers.length);
   }
 
   final Map<String, List<ScreeningHistoryItem>> _mockUserScreenings = {};

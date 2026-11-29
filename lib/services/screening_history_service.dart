@@ -32,6 +32,23 @@ class ScreeningHistoryService extends ChangeNotifier {
 
   /// Menyelesaikan ID akun unik pengguna secara aman
   String resolveUserKey(String? userId, [String? email]) {
+    try {
+      if (_isFirebaseAvailable) {
+        final fbUser = FirebaseAuth.instance.currentUser;
+        if (fbUser != null && fbUser.uid.isNotEmpty) {
+          // Jika userId yang dikirim cocok atau jika berupa ID tamu/preset, prioritaskan UID asli Firebase Auth
+          if (userId == null ||
+              userId.trim().isEmpty ||
+              userId.trim() == 'usr_guest' ||
+              userId.trim() == 'usr_001' ||
+              userId.trim() == 'usr_002' ||
+              userId.trim() == fbUser.uid) {
+            return fbUser.uid;
+          }
+        }
+      }
+    } catch (_) {}
+
     if (userId != null && userId.trim().isNotEmpty && userId.trim() != 'usr_guest') {
       return userId.trim();
     }
@@ -240,6 +257,12 @@ class ScreeningHistoryService extends ChangeNotifier {
     // 2. Simpan secara permanen ke Cloud Firestore (users/{uid}/screenings/{screeningId})
     if (_isFirebaseAvailable && cleanId != 'usr_guest') {
       try {
+        if (FirebaseAuth.instance.currentUser == null) {
+          try {
+            await FirebaseAuth.instance.signInAnonymously();
+          } catch (_) {}
+        }
+
         final docRef = FirebaseFirestore.instance
             .collection('users')
             .doc(cleanId)
@@ -248,6 +271,14 @@ class ScreeningHistoryService extends ChangeNotifier {
 
         await docRef.set(newItem.toFirestoreMap());
         debugPrint('[ScreeningHistoryService] Sukses menyimpan skrining baru ke Firestore: users/$cleanId/screenings/${newItem.id}');
+
+        // Simpan juga salinan redundan ke koleksi top-level 'screenings' untuk sinkronisasi admin lintas perangkat
+        try {
+          await FirebaseFirestore.instance
+              .collection('screenings')
+              .doc(newItem.id)
+              .set(newItem.toFirestoreMap());
+        } catch (_) {}
       } catch (firestoreErr) {
         debugPrint('[ScreeningHistoryService] Notice saving screening session to Firestore: $firestoreErr');
       }
@@ -275,6 +306,12 @@ class ScreeningHistoryService extends ChangeNotifier {
         final snapshots = await collectionRef.get();
         for (final doc in snapshots.docs) {
           await doc.reference.delete();
+          try {
+            await FirebaseFirestore.instance
+                .collection('screenings')
+                .doc(doc.id)
+                .delete();
+          } catch (_) {}
         }
       } catch (e) {
         debugPrint('[ScreeningHistoryService] Notice clearing Firestore history: $e');

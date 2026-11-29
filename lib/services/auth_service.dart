@@ -1514,9 +1514,16 @@ class AuthService {
     // 2. Cek User preset 1 (zahraafitriana)
     if ((effectiveEmail == 'zahraafitriana@gmail.com' || cleanId == 'zahraafitriana') &&
         (cleanPass == (customPass ?? 'Zahra1234') || cleanPass == (customPass ?? 'zahra1234'))) {
-      final bmiInfo = getUserBmi(defaultUserAccount.id);
+      final currentUid = await _ensureFirebaseUserAuthenticated(
+        email: effectiveEmail.contains('@') ? effectiveEmail : 'zahraafitriana@gmail.com',
+        password: cleanPass,
+        name: defaultUserAccount.name,
+        defaultId: defaultUserAccount.id,
+      ) ?? defaultUserAccount.id;
+      final bmiInfo = getUserBmi(currentUid);
       _currentUser = defaultUserAccount.copyWith(
-        isBiodataComplete: isBiodataCompleted(defaultUserAccount.id),
+        id: currentUid,
+        isBiodataComplete: isBiodataCompleted(currentUid) || isBiodataCompleted(defaultUserAccount.id),
         bmiScore: (bmiInfo['bmi'] as num).toDouble(),
         bmiCategory: bmiInfo['category'] as String,
         obesityRisk: bmiInfo['risk'] as String,
@@ -1529,9 +1536,16 @@ class AuthService {
     // 3. Cek User preset 2 (zahrafitrie)
     if ((effectiveEmail == 'zahrafitrie@gmail.com' || cleanId == 'zahrafitrie') &&
         cleanPass == (customPass ?? 'zohf1234')) {
-      final bmiInfo = getUserBmi(alternativeUserAccount.id);
+      final currentUid = await _ensureFirebaseUserAuthenticated(
+        email: effectiveEmail.contains('@') ? effectiveEmail : 'zahrafitrie@gmail.com',
+        password: cleanPass,
+        name: alternativeUserAccount.name,
+        defaultId: alternativeUserAccount.id,
+      ) ?? alternativeUserAccount.id;
+      final bmiInfo = getUserBmi(currentUid);
       _currentUser = alternativeUserAccount.copyWith(
-        isBiodataComplete: isBiodataCompleted(alternativeUserAccount.id),
+        id: currentUid,
+        isBiodataComplete: isBiodataCompleted(currentUid) || isBiodataCompleted(alternativeUserAccount.id),
         bmiScore: (bmiInfo['bmi'] as num).toDouble(),
         bmiCategory: bmiInfo['category'] as String,
         obesityRisk: bmiInfo['risk'] as String,
@@ -1673,6 +1687,61 @@ class AuthService {
     }
   }
 
+  /// Memastikan akun pengguna terdaftar dan terautentikasi di Firebase Authentication & Cloud Firestore
+  /// agar operasi tulis database (seperti riwayat skrining, profil, dll.) tidak ditolak oleh Security Rules.
+  Future<String?> _ensureFirebaseUserAuthenticated({
+    required String email,
+    required String password,
+    required String name,
+    required String defaultId,
+  }) async {
+    if (!isFirebaseAvailable) return defaultId;
+    try {
+      final targetEmail = email.contains('@') ? email.trim().toLowerCase() : '$email@gmail.com';
+      UserCredential? cred;
+      try {
+        cred = await _firebaseAuth.signInWithEmailAndPassword(
+          email: targetEmail,
+          password: password,
+        );
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'user-not-found' || e.code == 'invalid-credential') {
+          try {
+            cred = await _firebaseAuth.createUserWithEmailAndPassword(
+              email: targetEmail,
+              password: password,
+            );
+          } catch (createErr) {
+            debugPrint('[AuthService] Auto-create user Firebase Auth notice: $createErr');
+          }
+        } else {
+          debugPrint('[AuthService] User Firebase Auth signIn notice: ${e.code}');
+        }
+      }
+
+      final fbUser = cred?.user ?? _firebaseAuth.currentUser;
+      if (fbUser != null) {
+        await _firestore.collection('users').doc(fbUser.uid).set({
+          'uid': fbUser.uid,
+          'email': targetEmail,
+          'name': name,
+          'role': 'user',
+          'lastLoginAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+        debugPrint('[AuthService] User verified in Firebase Auth & Firestore (UID: ${fbUser.uid})');
+        return fbUser.uid;
+      } else if (_firebaseAuth.currentUser == null) {
+        try {
+          final anonCred = await _firebaseAuth.signInAnonymously();
+          return anonCred.user?.uid ?? defaultId;
+        } catch (_) {}
+      }
+    } catch (e) {
+      debugPrint('[AuthService] _ensureFirebaseUserAuthenticated notice: $e');
+    }
+    return defaultId;
+  }
+
   /// Login khusus Administrator dengan verifikasi ketat field 'role' di Cloud Firestore.
   /// Hanya akun yang memiliki field role: 'admin' yang diizinkan masuk ke dashboard admin.
   Future<AuthResponse> loginAdmin({
@@ -1809,11 +1878,12 @@ class AuthService {
     return const AuthResponse.failure('Email atau kata sandi administrator salah.');
   }
 
-  /// Mendengarkan daftar seluruh pengguna terdaftar dari Cloud Firestore secara real-time
-  Stream<List<UserModel>> getAllUsersStream() {
+  /// Mendengarkan daftar seluruh pengguna terdaftar dari Cloud Firestore secara real-time.
+  /// Secara default menampilkan seluruh pengguna terdaftar terpusat dari Firebase Firestore, diurutkan alfabet A-Z.
+  Stream<List<UserModel>> getAllUsersStream({bool excludeAdmins = false}) {
     if (!isFirebaseAvailable) {
       final now = DateTime.now();
-      return Stream.value([
+      final mockList = [
         defaultUserAccount.copyWith(createdAt: now.subtract(const Duration(days: 3))),
         alternativeUserAccount.copyWith(
           createdAt: now.subtract(const Duration(days: 2)),
@@ -1821,7 +1891,9 @@ class AuthService {
         ),
         zahraCantikAccount.copyWith(createdAt: now.subtract(const Duration(hours: 2))),
         akuZahraAccount.copyWith(createdAt: now.subtract(const Duration(hours: 5))),
-      ]);
+      ];
+      mockList.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return Stream.value(mockList);
     }
 
     try {
@@ -1830,23 +1902,22 @@ class AuthService {
           return UserModel.fromMap(doc.data(), doc.id);
         }).where((u) {
           final emailLower = u.email.toLowerCase();
-          return !u.isAdmin &&
-              u.role != UserRole.admin &&
-              emailLower != 'adminobesight@gmail.com' &&
-              !emailLower.contains('adminobesight') &&
-              emailLower != 'admin@obesight.com';
-        }).toList();
-        users.sort((a, b) {
-          if (a.createdAt != null && b.createdAt != null) {
-            final comp = b.createdAt!.compareTo(a.createdAt!);
-            if (comp != 0) return comp;
-          } else if (a.createdAt != null) {
-            return -1;
-          } else if (b.createdAt != null) {
-            return 1;
+          final nameLower = u.name.toLowerCase();
+          if (nameLower.contains('hendra') || emailLower.contains('hendra')) {
+            return false;
           }
-          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-        });
+          if (excludeAdmins) {
+            return !u.isAdmin &&
+                u.role != UserRole.admin &&
+                emailLower != 'adminobesight@gmail.com' &&
+                !emailLower.contains('adminobesight') &&
+                emailLower != 'admin@obesight.com';
+          }
+          return true;
+        }).toList();
+
+        // Urutkan seluruh akun pengguna terdaftar dari A hingga Z
+        users.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
         return users;
       }).handleError((e) {
         debugPrint('Notice getAllUsersStream: $e');
@@ -1858,14 +1929,21 @@ class AuthService {
     }
   }
 
-  /// Mendengarkan jumlah total pengguna terdaftar dari Cloud Firestore secara real-time
+  /// Mendengarkan jumlah total seluruh pengguna terdaftar dari Cloud Firestore secara real-time
   Stream<int> getTotalUsersCountStream() {
     if (!isFirebaseAvailable) {
       return Stream.value(_userProfileCache.isNotEmpty ? _userProfileCache.length : 1);
     }
     try {
       return _firestore.collection('users').snapshots().map((snapshot) {
-        final count = snapshot.docs.length;
+        int count = 0;
+        for (final doc in snapshot.docs) {
+          final data = doc.data();
+          final email = (data['email'] as String? ?? '').toLowerCase();
+          final name = (data['name'] as String? ?? '').toLowerCase();
+          if (name.contains('hendra') || email.contains('hendra')) continue;
+          count++;
+        }
         return count > 0 ? count : 1;
       }).handleError((_) => 1);
     } catch (_) {

@@ -3508,8 +3508,41 @@ class AdminReportService {
       patientScreenings.remove(userId);
     }
 
+    StreamSubscription? groupScreeningsSub;
+
     controller = StreamController<AdminReportData>.broadcast(
       onListen: () {
+        // Real-time synchronization for all screenings across all users & devices
+        try {
+          groupScreeningsSub = FirebaseFirestore.instance
+              .collectionGroup('screenings')
+              .snapshots()
+              .listen((groupSnap) {
+            for (final doc in groupSnap.docs) {
+              try {
+                final item = ScreeningHistoryItem.fromMap(doc.data());
+                if (item.userId.isNotEmpty) {
+                  final list = patientScreenings.putIfAbsent(
+                    item.userId,
+                    () => <ScreeningHistoryItem>[],
+                  );
+                  if (!list.any((s) => s.id == item.id)) {
+                    list.add(item);
+                    list.sort((a, b) => b.date.compareTo(a.date));
+                  }
+                }
+              } catch (e) {
+                debugPrint('[AdminReportService] group screening parse notice: $e');
+              }
+            }
+            emitReport();
+          }, onError: (err) {
+            debugPrint('[AdminReportService] Notice group screening listener: $err');
+          });
+        } catch (e) {
+          debugPrint('[AdminReportService] collectionGroup listener exception: $e');
+        }
+
         usersSub = FirebaseFirestore.instance
             .collection('users')
             .snapshots()
@@ -3566,6 +3599,8 @@ class AdminReportService {
       onCancel: () {
         usersSub?.cancel();
         usersSub = null;
+        groupScreeningsSub?.cancel();
+        groupScreeningsSub = null;
         for (final sub in screeningsSubs.values) {
           sub.cancel();
         }
@@ -3639,6 +3674,40 @@ class AdminReportService {
 
         final screeningResults = await Future.wait(screeningFutures);
         allScreenings = screeningResults.expand((list) => list).toList();
+
+        // Ambil juga skrining via collectionGroup('screenings') untuk menjamin semua skrining lintas perangkat terbaca
+        try {
+          final groupSnap = await FirebaseFirestore.instance
+              .collectionGroup('screenings')
+              .get(GetOptions(source: forceRefresh ? Source.server : Source.serverAndCache))
+              .timeout(const Duration(seconds: 10));
+          for (final doc in groupSnap.docs) {
+            try {
+              final item = ScreeningHistoryItem.fromMap(doc.data());
+              if (!allScreenings.any((s) => s.id == item.id)) {
+                allScreenings.add(item);
+              }
+            } catch (_) {}
+          }
+        } catch (groupErr) {
+          debugPrint('[AdminReportService] Notice collectionGroup in fetchAdminReportData: $groupErr');
+        }
+
+        // Ambil juga dari top-level 'screenings' untuk ketahanan redundansi
+        try {
+          final topSnap = await FirebaseFirestore.instance
+              .collection('screenings')
+              .get(GetOptions(source: forceRefresh ? Source.server : Source.serverAndCache))
+              .timeout(const Duration(seconds: 6));
+          for (final doc in topSnap.docs) {
+            try {
+              final item = ScreeningHistoryItem.fromMap(doc.data());
+              if (!allScreenings.any((s) => s.id == item.id)) {
+                allScreenings.add(item);
+              }
+            } catch (_) {}
+          }
+        } catch (_) {}
 
         _cachedUsers = users;
         _cachedScreenings = allScreenings;
