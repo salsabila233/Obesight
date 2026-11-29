@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../models/user_model.dart';
 import '../../services/nutrition_checklist_service.dart';
@@ -62,8 +62,6 @@ class _ProgressCompletedDetailScreenState
 
           final nutritionDone = service.nutritionCompletedCount;
           final activityDone = service.activityCompletedCount;
-          final totalDone = service.totalCompletedActions;
-          final overallPct = (service.overallPercentage * 100).toInt();
 
           return SingleChildScrollView(
             physics: const BouncingScrollPhysics(),
@@ -74,23 +72,9 @@ class _ProgressCompletedDetailScreenState
                 // 1. Banner Periode Evaluasi 1 Bulan
                 _buildPeriodBanner(service, isDark),
 
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
 
-                // 2. Kartu Ringkasan Capaian
-                _buildSummaryStatsCard(
-                  totalDone: totalDone,
-                  nutritionDone: nutritionDone,
-                  activityDone: activityDone,
-                  overallPct: overallPct,
-                  service: service,
-                  isDark: isDark,
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                ),
-
-                const SizedBox(height: 18),
-
-                // 3. Tab Filter Kategori (Semua, Makanan & Minuman, Aktivitas Fisik)
+                // 2. Tab Filter Kategori (Semua, Makanan & Minuman, Aktivitas Fisik)
                 _buildCategoryFilterTabs(
                   totalCount: allCompletedItems.length,
                   nutritionCount: nutritionDone,
@@ -229,202 +213,7 @@ class _ProgressCompletedDetailScreenState
   }
 
   // ==========================================
-  // 2. KARTU RINGKASAN CAPAIAN
-  // ==========================================
-  Widget _buildSummaryStatsCard({
-    required int totalDone,
-    required int nutritionDone,
-    required int activityDone,
-    required int overallPct,
-    required ProgressTrackingService service,
-    required bool isDark,
-    required Color textPrimary,
-    required Color textSecondary,
-  }) {
-    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final cardBorder = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: cardBorder),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  'Ringkasan Capaian Selesai',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.poppins(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: textPrimary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF1E5E41), Color(0xFF246B4D)],
-                      ),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '$overallPct% Capaian 1 Bulan',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              // Pillar 1: Makanan & Minuman
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF0FDF4),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF166534) : const Color(0xFFBBF7D0),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.eco_rounded,
-                            size: 16,
-                            color: Color(0xFF16A34A),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'Makanan & Minum',
-                              style: GoogleFonts.poppins(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: textPrimary,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '$nutritionDone Menu',
-                        style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF16A34A),
-                        ),
-                      ),
-                      Text(
-                        'dari ${service.nutritionTargetCount} target 1 bln',
-                        style: GoogleFonts.poppins(
-                          fontSize: 10,
-                          color: textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              // Pillar 2: Aktivitas Fisik
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF0F9FF),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF0369A1) : const Color(0xFFBAE6FD),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.directions_run_rounded,
-                            size: 16,
-                            color: Color(0xFF0284C7),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'Aktivitas Fisik',
-                              style: GoogleFonts.poppins(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: textPrimary,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '$activityDone Sesi',
-                        style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF0284C7),
-                        ),
-                      ),
-                      Text(
-                        'dari ${service.activityTargetCount} target 1 bln',
-                        style: GoogleFonts.poppins(
-                          fontSize: 10,
-                          color: textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ==========================================
-  // 3. TAB FILTER KATEGORI (Semua, Makanan, Aktivitas)
+  // 2. TAB FILTER KATEGORI (Semua, Makanan, Aktivitas)
   // ==========================================
   Widget _buildCategoryFilterTabs({
     required int totalCount,
