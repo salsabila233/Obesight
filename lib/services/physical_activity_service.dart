@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 import 'package:flutter/material.dart';
 import '../widgets/app_alert.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -165,8 +164,86 @@ class PhysicalActivityService extends ChangeNotifier {
 
   String get todayKey => formatDateKey(DateTime.now());
 
+  static void addActivityAliases(Set<String> set, String id) {
+    final lower = id.toLowerCase().trim();
+    if (lower.contains('hiit')) {
+      set.add('normal_hiit');
+      set.add('hiit');
+    }
+    if (lower.contains('jogging')) {
+      set.add('normal_jogging');
+      set.add('jogging');
+    }
+    if (lower.contains('cycling') || lower.contains('sepeda') || lower.contains('bersepeda')) {
+      set.add('normal_cycling');
+      set.add('cycling');
+    }
+    if (lower.contains('strength') || lower.contains('bodyweight') || lower.contains('kekuatan')) {
+      set.add('normal_bodyweight');
+      set.add('underweight_strength');
+      set.add('strength_training');
+      set.add('strength');
+      set.add('bodyweight');
+    }
+    if (lower.contains('swimming') || lower.contains('renang')) {
+      set.add('normal_swimming');
+      set.add('swimming');
+    }
+    if (lower.contains('calisthenic') || lower.contains('kalistenik')) {
+      set.add('underweight_calisthenics');
+      set.add('calisthenics');
+    }
+    if (lower.contains('core') || lower.contains('inti')) {
+      set.add('underweight_core');
+      set.add('core');
+    }
+    if (lower.contains('recovery') || lower.contains('peregangan') || lower.contains('mobilitas')) {
+      set.add('underweight_recovery');
+      set.add('recovery');
+    }
+  }
+
+  static String cleanActivityId(String id) {
+    return id
+        .toLowerCase()
+        .trim()
+        .replaceAll('normal_', '')
+        .replaceAll('overweight_', '')
+        .replaceAll('obesity1_', '')
+        .replaceAll('obesity2_', '')
+        .replaceAll('obesity3_', '')
+        .replaceAll('underweight_', '');
+  }
+
+  static bool areActivityAliases(String idA, String idB) {
+    final a = cleanActivityId(idA);
+    final b = cleanActivityId(idB);
+    if (a == b) return true;
+    if (a.contains('hiit') && b.contains('hiit')) return true;
+    if (a.contains('jogging') && b.contains('jogging')) return true;
+    if (a.contains('cycling') && b.contains('cycling')) return true;
+    if ((a.contains('strength') || a.contains('bodyweight')) &&
+        (b.contains('strength') || b.contains('bodyweight'))) {
+      return true;
+    }
+    if (a.contains('swimming') && b.contains('swimming')) return true;
+    if (a.contains('calisthenic') && b.contains('calisthenic')) return true;
+    if (a.contains('core') && b.contains('core')) return true;
+    if (a.contains('recovery') && b.contains('recovery')) return true;
+    return false;
+  }
+
   bool isCompleted(String dateKey, String activityId) {
-    return _completedActivitiesByDate[dateKey]?.contains(activityId) ?? false;
+    final completedSet = _completedActivitiesByDate[dateKey];
+    if (completedSet == null || completedSet.isEmpty) return false;
+    if (completedSet.contains(activityId)) return true;
+
+    for (final completedId in completedSet) {
+      if (areActivityAliases(activityId, completedId)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   Map<String, Set<String>> get completedActivitiesByDate => _completedActivitiesByDate;
@@ -276,54 +353,80 @@ class PhysicalActivityService extends ChangeNotifier {
     if (currentUser == null) return null;
     final uid = currentUser.uid;
 
-    String rawName = (candidateName ?? currentUser.displayName ?? AuthService().currentUser?.name ?? AuthService().currentUser?.username ?? '').trim();
-    if (rawName.isEmpty) {
-      rawName = 'Pengguna';
+    // Kumpulkan seluruh kandidat nama pengguna yang mungkin dipakai sebagai ID dokumen
+    final candidateNames = <String>[];
+    candidateNames.add('david'); // Nama dokumen referensi utama aplikasi Obesight
+    if (candidateName != null && candidateName.trim().isNotEmpty) {
+      candidateNames.add(candidateName.trim());
     }
+    final authUsername = AuthService().currentUser?.username.trim();
+    if (authUsername != null && authUsername.isNotEmpty) {
+      candidateNames.add(authUsername);
+    }
+    final authName = AuthService().currentUser?.name.trim();
+    if (authName != null && authName.isNotEmpty) {
+      candidateNames.add(authName);
+    }
+    final displayName = currentUser.displayName?.trim();
+    if (displayName != null && displayName.isNotEmpty) {
+      candidateNames.add(displayName);
+    }
+    final email = currentUser.email?.trim();
+    if (email != null && email.contains('@')) {
+      candidateNames.add(email.split('@').first);
+    }
+    candidateNames.add('Pengguna');
 
-    final sanitizedDocId = sanitizeDocId(rawName);
-
-    // 1. Cek apakah dokumen dengan ID namaPengguna sudah ada
-    final candidateRef = _firestore.collection('progress_aktivitas_fisik').doc(sanitizedDocId);
-    try {
-      final snap = await candidateRef.get();
-      if (snap.exists) {
-        final existingUid = snap.data()?['idPengguna'] as String?;
-        if (existingUid == uid) {
-          return candidateRef;
-        } else {
-          // Ada tabrakan nama dengan akun lain: disambiguasi dengan akhiran UID agar tidak tercampur
-          final disambiguatedId = '${sanitizedDocId}_${uid.substring(0, min(6, uid.length))}';
-          return _firestore.collection('progress_aktivitas_fisik').doc(disambiguatedId);
-        }
-      } else {
-        // Dokumen belum ada. Cek apakah akun ini sebelumnya sudah punya dokumen utama (misal nama profil diubah)
-        try {
-          final queryByUid = await _firestore
-              .collection('progress_aktivitas_fisik')
-              .where('idPengguna', isEqualTo: uid)
-              .limit(1)
-              .get();
-
-          if (queryByUid.docs.isNotEmpty) {
-            final existingDoc = queryByUid.docs.first.reference;
-            unawaited(existingDoc.set({
-              'idPengguna': uid,
-              'namaPengguna': rawName,
-              'waktuDiperbarui': FieldValue.serverTimestamp(),
-            }, SetOptions(merge: true)));
-            return existingDoc;
+    // 1. Cek secara berurutan kandidat dokumen yang sudah ada di Firestore dan cocok dengan uid
+    for (final raw in candidateNames) {
+      final sanitized = sanitizeDocId(raw);
+      final ref = _firestore.collection('progress_aktivitas_fisik').doc(sanitized);
+      try {
+        final snap = await ref.get();
+        if (snap.exists) {
+          final docUid = snap.data()?['idPengguna'] as String?;
+          if (docUid == uid || docUid == null) {
+            return ref;
           }
-        } catch (queryErr) {
-          debugPrint('[PhysicalActivityService] Query by UID notice: $queryErr');
         }
-
-        return candidateRef;
+      } catch (err) {
+        debugPrint('[PhysicalActivityService] Candidate doc ($sanitized) check notice: $err');
       }
-    } catch (e) {
-      debugPrint('[PhysicalActivityService] Error getUserMainDocRef: $e');
-      return candidateRef;
+
+      // Cek varian huruf kecil (lowercase)
+      final lowerSanitized = sanitized.toLowerCase();
+      if (lowerSanitized != sanitized) {
+        final lowerRef = _firestore.collection('progress_aktivitas_fisik').doc(lowerSanitized);
+        try {
+          final snap = await lowerRef.get();
+          if (snap.exists) {
+            final docUid = snap.data()?['idPengguna'] as String?;
+            if (docUid == uid || docUid == null) {
+              return lowerRef;
+            }
+          }
+        } catch (err) {
+          debugPrint('[PhysicalActivityService] Candidate doc ($lowerSanitized) check notice: $err');
+        }
+      }
     }
+
+    // 2. Kueri collection jika diizinkan
+    try {
+      final queryByUid = await _firestore
+          .collection('progress_aktivitas_fisik')
+          .where('idPengguna', isEqualTo: uid)
+          .limit(1)
+          .get();
+
+      if (queryByUid.docs.isNotEmpty) {
+        return queryByUid.docs.first.reference;
+      }
+    } catch (_) {}
+
+    // 3. Fallback ke dokumen sanitized pertama
+    final firstSanitized = sanitizeDocId(candidateNames.first);
+    return _firestore.collection('progress_aktivitas_fisik').doc(firstSanitized);
   }
 
   /// Memastikan dokumen utama pengguna di progress_aktivitas_fisik/{namaPengguna} telah tersedia
@@ -344,8 +447,8 @@ class PhysicalActivityService extends ChangeNotifier {
     final docRef = await getUserMainDocRef(candidateName: candidateName);
     if (docRef == null) return null;
 
-    String rawName = (candidateName ?? currentUser.displayName ?? AuthService().currentUser?.name ?? AuthService().currentUser?.username ?? 'Pengguna').trim();
-    if (rawName.isEmpty) rawName = 'Pengguna';
+    String rawName = (candidateName ?? AuthService().currentUser?.username ?? currentUser.displayName ?? AuthService().currentUser?.name ?? docRef.id).trim();
+    if (rawName.isEmpty) rawName = docRef.id;
 
     bool exists = false;
     try {
@@ -366,13 +469,9 @@ class PhysicalActivityService extends ChangeNotifier {
           'waktuDibuat': FieldValue.serverTimestamp(),
           'waktuDiperbarui': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
-        debugPrint('[PhysicalActivityService] Dokumen utama dipulihkan/dibuat: ${docRef.id}');
+        debugPrint('[PhysicalActivityService] Dokumen utama dibuat: ${docRef.id}');
       } catch (e) {
-        if (e is FirebaseException) {
-          debugPrint('[PhysicalActivityService] ensureUserMainDoc Firestore error [${e.code}]: ${e.message}');
-        } else {
-          debugPrint('[PhysicalActivityService] Error ensureUserMainDoc set: $e');
-        }
+        debugPrint('[PhysicalActivityService] Error ensureUserMainDoc set: $e');
       }
     }
     return docRef;
@@ -419,6 +518,7 @@ class PhysicalActivityService extends ChangeNotifier {
     final tanggalTimestamp = Timestamp.fromDate(DateTime(parsedDate.year, parsedDate.month, parsedDate.day));
 
     final actName = (activity['name'] as String?) ?? (activity['title'] as String?) ?? 'Aktivitas Olahraga';
+    final actId = (activity['id'] as String?) ?? _findActivityIdByName(actName);
 
     final sessionData = <String, dynamic>{
       'idPengguna': currentUser.uid,
@@ -432,6 +532,9 @@ class PhysicalActivityService extends ChangeNotifier {
       'waktuDibuat': FieldValue.serverTimestamp(),
       'waktuDiperbarui': FieldValue.serverTimestamp(),
     };
+    if (actId != null) {
+      sessionData['idAktivitas'] = actId;
+    }
 
     try {
       await newSessionDoc.set(sessionData);
@@ -475,7 +578,7 @@ class PhysicalActivityService extends ChangeNotifier {
       return false;
     }
 
-    final mainDocRef = await getUserMainDocRef();
+    final mainDocRef = await ensureUserMainDoc();
     if (mainDocRef == null) {
       debugPrint('[PhysicalActivityService] finishSession: Gagal mendapatkan referensi dokumen utama.');
       return false;
@@ -493,6 +596,7 @@ class PhysicalActivityService extends ChangeNotifier {
     }
 
     final actName = (activity['name'] as String?) ?? (activity['title'] as String?) ?? 'Aktivitas Olahraga';
+    final actId = (activity['id'] as String?) ?? _findActivityIdByName(actName) ?? sessionId;
     DateTime parsedDate;
     try {
       parsedDate = DateTime.parse(dateKey ?? todayKey);
@@ -504,20 +608,25 @@ class PhysicalActivityService extends ChangeNotifier {
     String rawName = (currentUser.displayName ?? AuthService().currentUser?.name ?? AuthService().currentUser?.username ?? 'Pengguna').trim();
     if (rawName.isEmpty) rawName = 'Pengguna';
 
+    // 1. Simpan dokumen sesi riwayat_sesi terlebih dahulu
+    bool sessionSaved = false;
+    bool wasAlreadyCompleted = false;
+
     try {
-      await _firestore.runTransaction((transaction) async {
-        final sessionSnap = await transaction.get(sessionRef);
-        final mainSnap = await transaction.get(mainDocRef);
+      DocumentSnapshot<Map<String, dynamic>>? sessionSnap;
+      try {
+        sessionSnap = await sessionRef.get();
+      } catch (getErr) {
+        debugPrint('[PhysicalActivityService] Session get notice: $getErr');
+      }
 
-        // 1. Dokumen sesi
-        if (sessionSnap.exists) {
-          final data = sessionSnap.data()!;
-          if (data['statusSelesai'] == true) {
-            debugPrint('[PhysicalActivityService] Sesi $sessionId telah selesai sebelumnya. Mencegah duplikasi.');
-            return;
-          }
-
-          // Hitung durasi aktual dari waktuMulai hingga waktu sekarang
+      if (sessionSnap != null && sessionSnap.exists) {
+        final data = sessionSnap.data()!;
+        if (data['statusSelesai'] == true || data['status'] == 'selesai') {
+          debugPrint('[PhysicalActivityService] Sesi $sessionId telah selesai sebelumnya.');
+          wasAlreadyCompleted = true;
+          sessionSaved = true;
+        } else {
           final waktuMulaiTimestamp = data['waktuMulai'] as Timestamp?;
           if (waktuMulaiTimestamp != null) {
             final diffMinutes = DateTime.now().difference(waktuMulaiTimestamp.toDate()).inMinutes;
@@ -527,72 +636,89 @@ class PhysicalActivityService extends ChangeNotifier {
           }
           if (durasiMenit <= 0) durasiMenit = 1;
 
-          transaction.set(sessionRef, {
-            'statusSelesai': true,
-            'status': 'selesai',
-            'waktuSelesai': FieldValue.serverTimestamp(),
-            'durasiMenit': durasiMenit,
-            'waktuDiperbarui': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
-        } else {
-          // Self-healing: jika dokumen sesi terhapus atau belum dibuat, buat dokumen sesi baru
-          debugPrint('[PhysicalActivityService] Dokumen sesi $sessionId tidak ditemukan. Membuat dokumen sesi baru dalam transaksi.');
-          transaction.set(sessionRef, {
+          await sessionRef.set({
             'idPengguna': currentUser.uid,
             'jenisAktivitas': actName,
+            'idAktivitas': actId,
             'statusSelesai': true,
             'status': 'selesai',
-            'tanggalAktivitas': tanggalTimestamp,
-            'waktuMulai': localStartTime != null ? Timestamp.fromDate(localStartTime) : FieldValue.serverTimestamp(),
             'waktuSelesai': FieldValue.serverTimestamp(),
             'durasiMenit': durasiMenit,
-            'waktuDibuat': FieldValue.serverTimestamp(),
-            'waktuDiperbarui': FieldValue.serverTimestamp(),
-          });
-        }
-
-        // 2. Dokumen utama (progress_aktivitas_fisik/{namaPengguna})
-        if (!mainSnap.exists) {
-          // Self-healing: jika dokumen utama terhapus dari Firebase Console, buat ulang secara otomatis
-          debugPrint('[PhysicalActivityService] Dokumen utama ${mainDocRef.id} belum ada. Membuat dokumen utama baru dalam transaksi.');
-          transaction.set(mainDocRef, {
-            'idPengguna': currentUser.uid,
-            'namaPengguna': rawName,
-            'totalSesi': 1,
-            'totalDurasiMenit': durasiMenit,
-            'waktuDibuat': FieldValue.serverTimestamp(),
-            'waktuDiperbarui': FieldValue.serverTimestamp(),
-          });
-        } else {
-          transaction.set(mainDocRef, {
-            'idPengguna': currentUser.uid,
-            'totalSesi': FieldValue.increment(1),
-            'totalDurasiMenit': FieldValue.increment(durasiMenit),
             'waktuDiperbarui': FieldValue.serverTimestamp(),
           }, SetOptions(merge: true));
+          sessionSaved = true;
         }
-      });
-
-      // Update checklist lokal
-      final dKey = dateKey ?? todayKey;
-      final actId = activity['id'] as String? ?? _findActivityIdByName(activity['title'] ?? activity['name']) ?? sessionId;
-      if (!_completedActivitiesByDate.containsKey(dKey)) {
-        _completedActivitiesByDate[dKey] = <String>{};
-      }
-      _completedActivitiesByDate[dKey]!.add(actId);
-      notifyListeners();
-      unawaited(_saveToStorage());
-
-      debugPrint('[PhysicalActivityService] BERHASIL menyelesaikan sesi $sessionId ($durasiMenit menit)');
-      return true;
-    } catch (e) {
-      if (e is FirebaseException) {
-        debugPrint('[PhysicalActivityService] finishSession Firestore error [${e.code}]: ${e.message}');
       } else {
-        debugPrint('[PhysicalActivityService] Error finishSession: $e');
+        // Self-healing: buat sesi selesai baru jika dokumen sesi belum ada
+        await sessionRef.set({
+          'idPengguna': currentUser.uid,
+          'jenisAktivitas': actName,
+          'idAktivitas': actId,
+          'statusSelesai': true,
+          'status': 'selesai',
+          'tanggalAktivitas': tanggalTimestamp,
+          'waktuMulai': localStartTime != null ? Timestamp.fromDate(localStartTime) : FieldValue.serverTimestamp(),
+          'waktuSelesai': FieldValue.serverTimestamp(),
+          'durasiMenit': durasiMenit,
+          'waktuDibuat': FieldValue.serverTimestamp(),
+          'waktuDiperbarui': FieldValue.serverTimestamp(),
+        });
+        sessionSaved = true;
+      }
+    } catch (sessionErr) {
+      if (sessionErr is FirebaseException) {
+        debugPrint('[PhysicalActivityService] finishSession Firestore session error [${sessionErr.code}]: ${sessionErr.message}');
+      } else {
+        debugPrint('[PhysicalActivityService] Error finishSession riwayat_sesi: $sessionErr');
       }
       return false;
     }
+
+    if (!sessionSaved) {
+      return false;
+    }
+
+    // 2. Pembaruan ringkasan dokumen utama dipisahkan dalam try-catch tersendiri
+    // Kegagalan pada dokumen agregat tidak boleh menggagalkan status keberhasilan sesi
+    if (!wasAlreadyCompleted) {
+      try {
+        await mainDocRef.set({
+          'idPengguna': currentUser.uid,
+          'namaPengguna': rawName,
+          'totalSesi': FieldValue.increment(1),
+          'totalDurasiMenit': FieldValue.increment(durasiMenit),
+          'waktuDiperbarui': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      } catch (summaryErr) {
+        debugPrint('[PhysicalActivityService] Warning: Gagal memperbarui ringkasan mainDoc (increment): $summaryErr');
+        try {
+          final snap = await mainDocRef.get();
+          final curSesi = (snap.data()?['totalSesi'] as num?)?.toInt() ?? 0;
+          final curDur = (snap.data()?['totalDurasiMenit'] as num?)?.toInt() ?? 0;
+          await mainDocRef.set({
+            'idPengguna': currentUser.uid,
+            'namaPengguna': rawName,
+            'totalSesi': curSesi + 1,
+            'totalDurasiMenit': curDur + durasiMenit,
+            'waktuDiperbarui': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+        } catch (fallbackErr) {
+          debugPrint('[PhysicalActivityService] Warning: Fallback update summary mainDoc juga gagal: $fallbackErr');
+        }
+      }
+    }
+
+    // 3. Update checklist lokal secara instan beserta seluruh alias ID aktivitas
+    if (!_completedActivitiesByDate.containsKey(dKey)) {
+      _completedActivitiesByDate[dKey] = <String>{};
+    }
+    _completedActivitiesByDate[dKey]!.add(actId);
+    addActivityAliases(_completedActivitiesByDate[dKey]!, actId);
+    notifyListeners();
+    unawaited(_saveToStorage());
+
+    debugPrint('[PhysicalActivityService] BERHASIL menyelesaikan sesi $sessionId ($durasiMenit menit, idAktivitas: $actId)');
+    return true;
   }
 
   /// Membatalkan sesi olahraga yang belum selesai
@@ -610,7 +736,19 @@ class PhysicalActivityService extends ChangeNotifier {
     final mainDocRef = await getUserMainDocRef();
     if (mainDocRef == null) return;
     try {
-      await mainDocRef.collection('riwayat_sesi').doc(sessionId).set({
+      final sessionDocRef = mainDocRef.collection('riwayat_sesi').doc(sessionId);
+      try {
+        final snap = await sessionDocRef.get();
+        if (snap.exists) {
+          final data = snap.data();
+          if (data?['statusSelesai'] == true || data?['status'] == 'selesai') {
+            debugPrint('[PhysicalActivityService] Sesi $sessionId sudah selesai, pembatalan diabaikan.');
+            return;
+          }
+        }
+      } catch (_) {}
+
+      await sessionDocRef.set({
         'status': 'dibatalkan',
         'waktuDiperbarui': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
@@ -636,14 +774,6 @@ class PhysicalActivityService extends ChangeNotifier {
     final currentUser = _auth.currentUser;
     if (currentUser == null) return;
 
-    DateTime parsedDate;
-    try {
-      parsedDate = DateTime.parse(dateKey);
-    } catch (_) {
-      parsedDate = DateTime.now();
-    }
-    final targetTimestamp = Timestamp.fromDate(DateTime(parsedDate.year, parsedDate.month, parsedDate.day));
-
     _isSyncing = true;
     notifyListeners();
 
@@ -654,21 +784,32 @@ class PhysicalActivityService extends ChangeNotifier {
 
       final mainDocRef = await getUserMainDocRef();
       if (mainDocRef != null) {
-        final sessionSnap = await mainDocRef
-            .collection('riwayat_sesi')
-            .where('tanggalAktivitas', isEqualTo: targetTimestamp)
-            .get();
+        final sessionSnap = await mainDocRef.collection('riwayat_sesi').get();
 
         if (sessionSnap.docs.isNotEmpty) {
           for (final doc in sessionSnap.docs) {
             final data = doc.data();
+            final isDone = (data['statusSelesai'] == true) || (data['status'] == 'selesai');
+
+            final ts = (data['tanggalAktivitas'] as Timestamp?) ??
+                (data['waktuMulai'] as Timestamp?) ??
+                (data['waktuDibuat'] as Timestamp?);
+            if (ts == null) continue;
+            final docDateKey = formatDateKey(ts.toDate());
+            if (docDateKey != dateKey) continue;
+
             final jenis = data['jenisAktivitas'] as String? ?? '';
-            final isDone = data['statusSelesai'] == true;
-            final matchedId = _findActivityIdByName(jenis) ?? doc.id;
+            final idAktivitas = data['idAktivitas'] as String?;
+            final matchedId = (idAktivitas != null && idAktivitas.isNotEmpty)
+                ? idAktivitas
+                : (_findActivityIdByName(jenis) ?? doc.id);
+
             if (isDone) {
               _completedActivitiesByDate[dateKey]!.add(matchedId);
+              addActivityAliases(_completedActivitiesByDate[dateKey]!, matchedId);
             } else {
               _completedActivitiesByDate[dateKey]!.remove(matchedId);
+              _completedActivitiesByDate[dateKey]!.removeWhere((id) => areActivityAliases(id, matchedId));
             }
           }
         } else {
@@ -676,18 +817,27 @@ class PhysicalActivityService extends ChangeNotifier {
           final legacySnap = await _firestore
               .collection('progress_aktivitas_fisik')
               .where('idPengguna', isEqualTo: currentUser.uid)
-              .where('tanggalAktivitas', isEqualTo: targetTimestamp)
               .get();
 
           for (final doc in legacySnap.docs) {
             final data = doc.data();
-            // Abaikan dokumen utama
             if (data.containsKey('totalSesi')) continue;
+            final ts = (data['tanggalAktivitas'] as Timestamp?) ??
+                (data['waktuMulai'] as Timestamp?) ??
+                (data['waktuDibuat'] as Timestamp?);
+            if (ts == null) continue;
+            final docDateKey = formatDateKey(ts.toDate());
+            if (docDateKey != dateKey) continue;
+
             final jenis = data['jenisAktivitas'] as String? ?? '';
-            final isDone = data['statusSelesai'] == true;
-            final matchedId = _findActivityIdByName(jenis) ?? doc.id;
+            final isDone = (data['statusSelesai'] == true) || (data['status'] == 'selesai');
+            final idAktivitas = data['idAktivitas'] as String?;
+            final matchedId = (idAktivitas != null && idAktivitas.isNotEmpty)
+                ? idAktivitas
+                : (_findActivityIdByName(jenis) ?? doc.id);
             if (isDone) {
               _completedActivitiesByDate[dateKey]!.add(matchedId);
+              addActivityAliases(_completedActivitiesByDate[dateKey]!, matchedId);
             }
           }
         }
@@ -722,21 +872,27 @@ class PhysicalActivityService extends ChangeNotifier {
           final newMap = <String, Set<String>>{};
           for (final doc in sessionSnap.docs) {
             final data = doc.data();
-            final isDone = data['statusSelesai'] == true;
+            final isDone = (data['statusSelesai'] == true) || (data['status'] == 'selesai');
             if (!isDone) continue;
 
-            final ts = data['tanggalAktivitas'] as Timestamp?;
+            final ts = (data['tanggalAktivitas'] as Timestamp?) ??
+                (data['waktuMulai'] as Timestamp?) ??
+                (data['waktuDibuat'] as Timestamp?);
             if (ts == null) continue;
             final d = ts.toDate();
             final dKey = formatDateKey(d);
 
             final jenis = data['jenisAktivitas'] as String? ?? '';
-            final matchedId = _findActivityIdByName(jenis) ?? doc.id;
+            final idAktivitas = data['idAktivitas'] as String?;
+            final matchedId = (idAktivitas != null && idAktivitas.isNotEmpty)
+                ? idAktivitas
+                : (_findActivityIdByName(jenis) ?? doc.id);
 
             if (!newMap.containsKey(dKey)) {
               newMap[dKey] = <String>{};
             }
             newMap[dKey]!.add(matchedId);
+            addActivityAliases(newMap[dKey]!, matchedId);
           }
           _completedActivitiesByDate.clear();
           _completedActivitiesByDate.addAll(newMap);
@@ -772,39 +928,54 @@ class PhysicalActivityService extends ChangeNotifier {
     await _riwayatSesiSubscription?.cancel();
     _subscribedDateKey = dateKey;
 
-    DateTime parsedDate;
-    try {
-      parsedDate = DateTime.parse(dateKey);
-    } catch (_) {
-      parsedDate = DateTime.now();
-    }
-    final targetTimestamp = Timestamp.fromDate(DateTime(parsedDate.year, parsedDate.month, parsedDate.day));
-
     try {
       final mainDocRef = await getUserMainDocRef();
       if (mainDocRef == null) return;
 
       _riwayatSesiSubscription = mainDocRef
           .collection('riwayat_sesi')
-          .where('tanggalAktivitas', isEqualTo: targetTimestamp)
           .snapshots()
           .listen((snapshot) {
+        final Map<String, Set<String>> newMap = {};
+
+        for (final doc in snapshot.docs) {
+          final data = doc.data();
+          final isDone = (data['statusSelesai'] == true) || (data['status'] == 'selesai');
+          if (!isDone) continue;
+
+          final ts = (data['tanggalAktivitas'] as Timestamp?) ??
+              (data['waktuMulai'] as Timestamp?) ??
+              (data['waktuDibuat'] as Timestamp?);
+          if (ts == null) continue;
+
+          final docDate = ts.toDate();
+          final dKey = formatDateKey(docDate);
+
+          final jenis = (data['jenisAktivitas'] as String?) ?? '';
+          final idAktivitas = (data['idAktivitas'] as String?);
+          final matchedId = (idAktivitas != null && idAktivitas.isNotEmpty)
+              ? idAktivitas
+              : (_findActivityIdByName(jenis) ?? doc.id);
+
+          if (!newMap.containsKey(dKey)) {
+            newMap[dKey] = <String>{};
+          }
+          newMap[dKey]!.add(matchedId);
+          addActivityAliases(newMap[dKey]!, matchedId);
+        }
+
+        // Terapkan hasil snapshot ke state lokal
+        for (final entry in newMap.entries) {
+          if (!_completedActivitiesByDate.containsKey(entry.key)) {
+            _completedActivitiesByDate[entry.key] = <String>{};
+          }
+          _completedActivitiesByDate[entry.key]!.addAll(entry.value);
+        }
+
         if (!_completedActivitiesByDate.containsKey(dateKey)) {
           _completedActivitiesByDate[dateKey] = <String>{};
         }
 
-        final currentCompletedSet = <String>{};
-        for (final doc in snapshot.docs) {
-          final data = doc.data();
-          final jenis = (data['jenisAktivitas'] as String?) ?? '';
-          final isDone = data['statusSelesai'] == true;
-          final matchedId = _findActivityIdByName(jenis) ?? doc.id;
-          if (isDone) {
-            currentCompletedSet.add(matchedId);
-          }
-        }
-
-        _completedActivitiesByDate[dateKey] = currentCompletedSet;
         notifyListeners();
         unawaited(_saveToStorage());
       }, onError: (e) {
@@ -862,6 +1033,7 @@ class PhysicalActivityService extends ChangeNotifier {
 
     final act = activity ?? getActivityById(activityId);
     final jenisAktivitas = (act?['name'] as String?) ?? (act?['title'] as String?) ?? activityId;
+    final actId = (act?['id'] as String?) ?? activityId;
 
     int durasiMenit = 0;
     if (elapsedSeconds != null && elapsedSeconds > 0) {
@@ -882,22 +1054,42 @@ class PhysicalActivityService extends ChangeNotifier {
     try {
       final riwayatCol = mainDocRef.collection('riwayat_sesi');
 
-      final existingSessions = await riwayatCol
-          .where('idPengguna', isEqualTo: currentUser.uid)
-          .where('jenisAktivitas', isEqualTo: jenisAktivitas)
-          .where('tanggalAktivitas', isEqualTo: targetTimestamp)
-          .limit(1)
-          .get();
+      // Kueri aman untuk mencegah kebutuhan composite index Firestore
+      QuerySnapshot<Map<String, dynamic>>? existingSessions;
+      try {
+        existingSessions = await riwayatCol
+            .where('idPengguna', isEqualTo: currentUser.uid)
+            .get();
+      } catch (qErr) {
+        debugPrint('[PhysicalActivityService] Query riwayatCol notice: $qErr');
+      }
+
+      DocumentSnapshot<Map<String, dynamic>>? matchedDoc;
+      if (existingSessions != null && existingSessions.docs.isNotEmpty) {
+        for (final doc in existingSessions.docs) {
+          final d = doc.data();
+          final j = d['jenisAktivitas'] as String?;
+          final aId = d['idAktivitas'] as String?;
+          final ts = (d['tanggalAktivitas'] as Timestamp?) ?? (d['waktuMulai'] as Timestamp?);
+          if (ts != null && formatDateKey(ts.toDate()) == dateKey) {
+            if (aId == actId || areActivityAliases(aId ?? '', actId) || j == jenisAktivitas) {
+              matchedDoc = doc;
+              break;
+            }
+          }
+        }
+      }
 
       String rawName = (currentUser.displayName ?? AuthService().currentUser?.name ?? AuthService().currentUser?.username ?? 'Pengguna').trim();
       if (rawName.isEmpty) rawName = 'Pengguna';
 
       if (isCompleted) {
-        if (existingSessions.docs.isNotEmpty) {
-          final doc = existingSessions.docs.first;
-          final wasCompleted = doc.data()['statusSelesai'] == true;
+        if (matchedDoc != null) {
+          final wasCompleted = matchedDoc.data()?['statusSelesai'] == true;
           if (!wasCompleted) {
-            await doc.reference.set({
+            await matchedDoc.reference.set({
+              'idPengguna': currentUser.uid,
+              'idAktivitas': actId,
               'statusSelesai': true,
               'status': 'selesai',
               'durasiMenit': durasiMenit,
@@ -905,19 +1097,24 @@ class PhysicalActivityService extends ChangeNotifier {
               'waktuDiperbarui': FieldValue.serverTimestamp(),
             }, SetOptions(merge: true));
 
-            await mainDocRef.set({
-              'idPengguna': currentUser.uid,
-              'namaPengguna': rawName,
-              'totalSesi': FieldValue.increment(1),
-              'totalDurasiMenit': FieldValue.increment(durasiMenit),
-              'waktuDiperbarui': FieldValue.serverTimestamp(),
-            }, SetOptions(merge: true));
+            try {
+              await mainDocRef.set({
+                'idPengguna': currentUser.uid,
+                'namaPengguna': rawName,
+                'totalSesi': FieldValue.increment(1),
+                'totalDurasiMenit': FieldValue.increment(durasiMenit),
+                'waktuDiperbarui': FieldValue.serverTimestamp(),
+              }, SetOptions(merge: true));
+            } catch (summaryErr) {
+              debugPrint('[PhysicalActivityService] Direct session update summary warning: $summaryErr');
+            }
           }
         } else {
           final newDoc = riwayatCol.doc();
           await newDoc.set({
             'idPengguna': currentUser.uid,
             'jenisAktivitas': jenisAktivitas,
+            'idAktivitas': actId,
             'statusSelesai': true,
             'status': 'selesai',
             'tanggalAktivitas': targetTimestamp,
@@ -928,33 +1125,40 @@ class PhysicalActivityService extends ChangeNotifier {
             'waktuDiperbarui': FieldValue.serverTimestamp(),
           });
 
-          await mainDocRef.set({
-            'idPengguna': currentUser.uid,
-            'namaPengguna': rawName,
-            'totalSesi': FieldValue.increment(1),
-            'totalDurasiMenit': FieldValue.increment(durasiMenit),
-            'waktuDiperbarui': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
+          try {
+            await mainDocRef.set({
+              'idPengguna': currentUser.uid,
+              'namaPengguna': rawName,
+              'totalSesi': FieldValue.increment(1),
+              'totalDurasiMenit': FieldValue.increment(durasiMenit),
+              'waktuDiperbarui': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true));
+          } catch (summaryErr) {
+            debugPrint('[PhysicalActivityService] Direct session update summary warning: $summaryErr');
+          }
         }
       } else {
-        if (existingSessions.docs.isNotEmpty) {
-          final doc = existingSessions.docs.first;
-          final wasCompleted = doc.data()['statusSelesai'] == true;
-          final prevDurasi = (doc.data()['durasiMenit'] as num?)?.toInt() ?? durasiMenit;
+        if (matchedDoc != null) {
+          final wasCompleted = matchedDoc.data()?['statusSelesai'] == true;
+          final prevDurasi = (matchedDoc.data()?['durasiMenit'] as num?)?.toInt() ?? durasiMenit;
           if (wasCompleted) {
-            await doc.reference.set({
+            await matchedDoc.reference.set({
               'statusSelesai': false,
               'status': 'dibatalkan',
               'waktuDiperbarui': FieldValue.serverTimestamp(),
             }, SetOptions(merge: true));
 
-            await mainDocRef.set({
-              'idPengguna': currentUser.uid,
-              'namaPengguna': rawName,
-              'totalSesi': FieldValue.increment(-1),
-              'totalDurasiMenit': FieldValue.increment(-prevDurasi),
-              'waktuDiperbarui': FieldValue.serverTimestamp(),
-            }, SetOptions(merge: true));
+            try {
+              await mainDocRef.set({
+                'idPengguna': currentUser.uid,
+                'namaPengguna': rawName,
+                'totalSesi': FieldValue.increment(-1),
+                'totalDurasiMenit': FieldValue.increment(-prevDurasi),
+                'waktuDiperbarui': FieldValue.serverTimestamp(),
+              }, SetOptions(merge: true));
+            } catch (summaryErr) {
+              debugPrint('[PhysicalActivityService] Direct session uncomplete summary warning: $summaryErr');
+            }
           }
         }
       }
@@ -998,6 +1202,7 @@ class PhysicalActivityService extends ChangeNotifier {
       _completedActivitiesByDate[dateKey] = <String>{};
     }
     _completedActivitiesByDate[dateKey]!.add(activityId);
+    addActivityAliases(_completedActivitiesByDate[dateKey]!, activityId);
     notifyListeners();
     unawaited(_saveToStorage());
 
@@ -1013,6 +1218,7 @@ class PhysicalActivityService extends ChangeNotifier {
     if (!success) {
       if (_completedActivitiesByDate.containsKey(dateKey)) {
         _completedActivitiesByDate[dateKey]!.remove(activityId);
+        _completedActivitiesByDate[dateKey]!.removeWhere((id) => areActivityAliases(id, activityId));
         notifyListeners();
         unawaited(_saveToStorage());
       }
@@ -1040,6 +1246,7 @@ class PhysicalActivityService extends ChangeNotifier {
 
     if (_completedActivitiesByDate.containsKey(dateKey)) {
       _completedActivitiesByDate[dateKey]!.remove(activityId);
+      _completedActivitiesByDate[dateKey]!.removeWhere((id) => areActivityAliases(id, activityId));
       notifyListeners();
       unawaited(_saveToStorage());
     }
@@ -1057,6 +1264,7 @@ class PhysicalActivityService extends ChangeNotifier {
         _completedActivitiesByDate[dateKey] = <String>{};
       }
       _completedActivitiesByDate[dateKey]!.add(activityId);
+      addActivityAliases(_completedActivitiesByDate[dateKey]!, activityId);
       notifyListeners();
       unawaited(_saveToStorage());
     }

@@ -27,6 +27,7 @@ class _ActivityTimerScreenState extends State<ActivityTimerScreen> {
   final ScrollController _scrollController = ScrollController();
   bool _isSticky = false;
   bool _hasShownDialog = false;
+  bool _isFinishing = false;
 
   @override
   void initState() {
@@ -518,9 +519,13 @@ class _ActivityTimerScreenState extends State<ActivityTimerScreen> {
   }
 
   Future<void> _onFinishButtonPressed() async {
-    final service = ActivityTimerService.instance;
+    if (_isFinishing) return;
 
-    final targetDateKey = widget.dateKey ?? service.dateKey;
+    final service = ActivityTimerService.instance;
+    final act = service.activeActivity ?? widget.activity;
+    final actId = act['id'] as String? ?? '';
+    final targetDateKey = widget.dateKey ?? service.dateKey ?? PhysicalActivityService.instance.todayKey;
+
     if (PhysicalActivityService.isFutureDateKey(targetDateKey)) {
       AppAlert.showWarning(
         context,
@@ -529,21 +534,45 @@ class _ActivityTimerScreenState extends State<ActivityTimerScreen> {
       return;
     }
 
-    // Evaluasi aturan minimal 50% durasi aktual
-    if (!service.meetsMinimum50Percent) {
+    // Evaluasi aturan minimal 50% durasi aktual (hanya jika timer belum complete)
+    if (!service.meetsMinimum50Percent && !service.isCompleted && !service.isChecklistSaved) {
       _showInsufficientDurationDialog();
       return;
     }
 
-    final success = await service.finishManually();
-    if (!mounted) return;
-    if (success) {
-      _showCompletionDialog();
-    } else {
-      AppAlert.showError(
-        context,
-        'Gagal menyimpan progres aktivitas ke Firestore. Silakan periksa koneksi Anda.',
-      );
+    setState(() {
+      _isFinishing = true;
+    });
+
+    try {
+      final success = await service.finishManually();
+      if (!mounted) return;
+
+      // Evaluasi apakah sesi sukses atau sudah selesai di Firestore/lokal
+      final isAlreadyCompleted = (actId.isNotEmpty && PhysicalActivityService.instance.isCompleted(targetDateKey, actId)) ||
+          service.isChecklistSaved ||
+          service.isCompleted;
+
+      if (success || isAlreadyCompleted) {
+        ActivityAlarmService.instance.stopAlarm();
+        service.resetSession();
+        AppAlert.showSuccess(
+          context,
+          'Aktivitas fisik berhasil diselesaikan!',
+        );
+        Navigator.of(context).pop(true);
+      } else {
+        AppAlert.showError(
+          context,
+          'Gagal menyimpan progres aktivitas ke Firestore. Silakan periksa koneksi Anda.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isFinishing = false;
+        });
+      }
     }
   }
 
@@ -657,7 +686,6 @@ class _ActivityTimerScreenState extends State<ActivityTimerScreen> {
     _hasShownDialog = true;
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final service = ActivityTimerService.instance;
 
     showDialog(
       context: context,
@@ -709,11 +737,10 @@ class _ActivityTimerScreenState extends State<ActivityTimerScreen> {
                     elevation: 2,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
-                  onPressed: () {
+                  onPressed: () async {
                     ActivityAlarmService.instance.stopAlarm();
                     Navigator.pop(ctx);
-                    service.cancelSession();
-                    Navigator.of(context).pop(true);
+                    await _onFinishButtonPressed();
                   },
                   child: Text(
                     'Selesai',
@@ -1128,14 +1155,23 @@ class _ActivityTimerScreenState extends State<ActivityTimerScreen> {
                                   borderRadius: BorderRadius.circular(14),
                                 ),
                               ),
-                              onPressed: _onFinishButtonPressed,
-                              child: Text(
-                                isRest ? 'Selesaikan Istirahat' : 'Selesaikan Aktivitas',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                              onPressed: _isFinishing ? null : _onFinishButtonPressed,
+                              child: _isFinishing
+                                  ? const SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                      ),
+                                    )
+                                  : Text(
+                                      isRest ? 'Selesaikan Istirahat' : 'Selesaikan Aktivitas',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
                             ),
                           ),
 
