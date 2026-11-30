@@ -206,7 +206,7 @@ class _AdminActivityListScreenState extends State<AdminActivityListScreen> {
               // 3. Activity Stream Builder & Card List
               Expanded(
                 child: StreamBuilder<List<UserModel>>(
-                  stream: _authService.getAllUsersStream(),
+                  stream: _authService.getAllUsersStream(excludeAdmins: true),
                   builder: (context, userSnap) {
                     return StreamBuilder<List<ArticleModel>>(
                       stream: _articleService.getAllArticlesStream(),

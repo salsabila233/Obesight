@@ -1879,11 +1879,11 @@ class AuthService {
   }
 
   /// Mendengarkan daftar seluruh pengguna terdaftar dari Cloud Firestore secara real-time.
-  /// Secara default menampilkan seluruh pengguna terdaftar terpusat dari Firebase Firestore, diurutkan alfabet A-Z.
-  Stream<List<UserModel>> getAllUsersStream({bool excludeAdmins = false}) {
+  /// Secara default menampilkan seluruh pengguna terdaftar (pasien) terpusat dari Firebase Firestore, diurutkan alfabet A-Z.
+  Stream<List<UserModel>> getAllUsersStream({bool excludeAdmins = true}) {
     if (!isFirebaseAvailable) {
       final now = DateTime.now();
-      final mockList = [
+      var mockList = [
         defaultUserAccount.copyWith(createdAt: now.subtract(const Duration(days: 3))),
         alternativeUserAccount.copyWith(
           createdAt: now.subtract(const Duration(days: 2)),
@@ -1892,6 +1892,16 @@ class AuthService {
         zahraCantikAccount.copyWith(createdAt: now.subtract(const Duration(hours: 2))),
         akuZahraAccount.copyWith(createdAt: now.subtract(const Duration(hours: 5))),
       ];
+      if (excludeAdmins) {
+        mockList = mockList.where((u) {
+          final emailLower = u.email.toLowerCase();
+          return !u.isAdmin &&
+              u.role != UserRole.admin &&
+              emailLower != 'adminobesight@gmail.com' &&
+              !emailLower.contains('adminobesight') &&
+              emailLower != 'admin@obesight.com';
+        }).toList();
+      }
       mockList.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       return Stream.value(mockList);
     }
@@ -1930,7 +1940,7 @@ class AuthService {
   }
 
   /// Mendengarkan jumlah total seluruh pengguna terdaftar dari Cloud Firestore secara real-time
-  Stream<int> getTotalUsersCountStream() {
+  Stream<int> getTotalUsersCountStream({bool excludeAdmins = true}) {
     if (!isFirebaseAvailable) {
       return Stream.value(_userProfileCache.isNotEmpty ? _userProfileCache.length : 1);
     }
@@ -1942,12 +1952,23 @@ class AuthService {
           final email = (data['email'] as String? ?? '').toLowerCase();
           final name = (data['name'] as String? ?? '').toLowerCase();
           if (name.contains('hendra') || email.contains('hendra')) continue;
+          if (excludeAdmins) {
+            final rawRole = (data['role'] as String? ?? '').toLowerCase().trim();
+            final isAdminDoc = rawRole == 'admin' ||
+                rawRole == 'administrator' ||
+                data['isAdmin'] == true ||
+                data['is_admin'] == true ||
+                email == 'adminobesight@gmail.com' ||
+                email.contains('adminobesight') ||
+                email == 'admin@obesight.com';
+            if (isAdminDoc) continue;
+          }
           count++;
         }
-        return count > 0 ? count : 1;
-      }).handleError((_) => 1);
+        return count;
+      }).handleError((_) => 0);
     } catch (_) {
-      return Stream.value(1);
+      return Stream.value(0);
     }
   }
 

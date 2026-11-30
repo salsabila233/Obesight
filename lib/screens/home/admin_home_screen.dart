@@ -21,6 +21,7 @@ import '../article/health_article_detail_screen.dart';
 import '../../widgets/article_thumbnail_image.dart';
 import '../../widgets/admin_capsule_bottom_nav.dart';
 import '../../widgets/date_range_dialog.dart';
+import '../settings/clinical_info_screen.dart';
 
 enum _AdminSettingsSubView { main, changePassword, aboutApp }
 
@@ -656,12 +657,22 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                 // Total Pengguna Card (Emerald Green Card)
                 Expanded(
                   child: StreamBuilder<List<UserModel>>(
-                    stream: _authService.getAllUsersStream(),
+                    stream: _authService.getAllUsersStream(excludeAdmins: true),
                     builder: (context, snapshot) {
                       final users = snapshot.data ?? [];
-                      final totalUsers = users.length;
                       final patientCount = users
-                          .where((u) => u.role != UserRole.admin)
+                          .where((u) {
+                            final emailLower = u.email.toLowerCase();
+                            final nameLower = u.name.toLowerCase();
+                            if (nameLower.contains('hendra') || emailLower.contains('hendra')) {
+                              return false;
+                            }
+                            return !u.isAdmin &&
+                                u.role != UserRole.admin &&
+                                emailLower != 'adminobesight@gmail.com' &&
+                                !emailLower.contains('adminobesight') &&
+                                emailLower != 'admin@obesight.com';
+                          })
                           .length;
                       return Container(
                         padding: const EdgeInsets.all(16),
@@ -757,7 +768,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                                   ),
                                   const SizedBox(height: 12),
                                   Text(
-                                    '$totalUsers',
+                                    '$patientCount',
                                     style: GoogleFonts.poppins(
                                       fontSize: 28,
                                       fontWeight: FontWeight.w800,
@@ -1411,9 +1422,21 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
 
               // Dynamic Chart & Summary Streamed from Firestore
               StreamBuilder<List<UserModel>>(
-                stream: _authService.getAllUsersStream(),
+                stream: _authService.getAllUsersStream(excludeAdmins: true),
                 builder: (context, snapshot) {
-                  final users = snapshot.data ?? [];
+                  final rawUsers = snapshot.data ?? [];
+                  final users = rawUsers.where((u) {
+                    final emailLower = u.email.toLowerCase();
+                    final nameLower = u.name.toLowerCase();
+                    if (nameLower.contains('hendra') || emailLower.contains('hendra')) {
+                      return false;
+                    }
+                    return !u.isAdmin &&
+                        u.role != UserRole.admin &&
+                        emailLower != 'adminobesight@gmail.com' &&
+                        !emailLower.contains('adminobesight') &&
+                        emailLower != 'admin@obesight.com';
+                  }).toList();
                   final chartData = _computeUserChartData(
                     users,
                     _selectedStatsPeriod,
@@ -1969,7 +1992,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
           const SizedBox(height: 12),
 
           StreamBuilder<List<UserModel>>(
-            stream: _authService.getAllUsersStream(),
+            stream: _authService.getAllUsersStream(excludeAdmins: true),
             builder: (context, userSnap) {
               return StreamBuilder<List<ArticleModel>>(
                 stream: _articleService.getAllArticlesStream(),
@@ -1992,7 +2015,19 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                     );
                   }
 
-                  final users = userSnap.data ?? [];
+                  final rawUsers = userSnap.data ?? [];
+                  final users = rawUsers.where((u) {
+                    final emailLower = u.email.toLowerCase();
+                    final nameLower = u.name.toLowerCase();
+                    if (nameLower.contains('hendra') || emailLower.contains('hendra')) {
+                      return false;
+                    }
+                    return !u.isAdmin &&
+                        u.role != UserRole.admin &&
+                        emailLower != 'adminobesight@gmail.com' &&
+                        !emailLower.contains('adminobesight') &&
+                        emailLower != 'admin@obesight.com';
+                  }).toList();
                   final articles = artSnap.data ?? [];
 
                   final List<_AdminActivityItem> activities = [];
@@ -4660,7 +4695,77 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                       : const Color(0xFFF1F5F9),
                 ),
 
-                // Item 2: Keluar
+                // Item 2: Informasi dan Sumber
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const ClinicalInfoScreen(),
+                        ),
+                      );
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? const Color(0xFF1E3A5F)
+                                  : const Color(0xFFE0F2FE),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.menu_book_outlined,
+                              color: isDark
+                                  ? const Color(0xFF38BDF8)
+                                  : const Color(0xFF0284C7),
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Text(
+                              'Informasi dan Sumber',
+                              style: GoogleFonts.poppins(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF0F172A),
+                              ),
+                            ),
+                          ),
+                          const Icon(
+                            Icons.chevron_right_rounded,
+                            color: Color(0xFF94A3B8),
+                            size: 20,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Pemisah antar item
+                Divider(
+                  height: 1,
+                  thickness: 0.8,
+                  indent: 68,
+                  endIndent: 16,
+                  color: isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFF1F5F9),
+                ),
+
+                // Item 3: Keluar
                 Material(
                   color: Colors.transparent,
                   borderRadius: const BorderRadius.vertical(

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:obesight/models/user_model.dart';
 import 'package:obesight/screens/admin/admin_user_list_screen.dart';
+import 'package:obesight/screens/home/admin_home_screen.dart';
 import 'package:obesight/services/admin_user_service.dart';
 import 'package:obesight/theme/app_theme.dart';
 
@@ -180,6 +181,35 @@ void main() {
       // Immediately removed from UI without manual reload
       expect(find.text('User To Delete'), findsNothing);
       expect(find.text('User To Keep'), findsOneWidget);
+    });
+
+    testWidgets('4. AdminHomeScreen displays consistent patient count (excludes admin) on Total Pengguna card', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.75;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const adminUser = UserModel(
+        id: 'admin_test',
+        name: 'Admin Test',
+        username: 'admintest',
+        email: 'adminobesight@gmail.com',
+        role: UserRole.admin,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const AdminHomeScreen(user: adminUser),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Total Pengguna'), findsOneWidget);
+      expect(find.text('Total Pasien'), findsOneWidget);
+      // In mock environment with 4 mock users, patient count is 4
+      expect(find.text('4 Pasien'), findsOneWidget);
     });
   });
 }

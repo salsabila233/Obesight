@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:obesight/screens/admin/admin_login_screen.dart';
 import 'package:obesight/screens/home/admin_home_screen.dart';
+import 'package:obesight/screens/settings/clinical_info_screen.dart';
 import 'package:obesight/services/auth_service.dart';
 import 'package:obesight/theme/app_theme.dart';
 import 'package:obesight/widgets/curved_header_scaffold.dart';
@@ -69,6 +70,7 @@ void main() {
         expect(find.byType(Switch), findsOneWidget);
 
         expect(find.text('Informasi'), findsOneWidget);
+        expect(find.text('Informasi dan Sumber'), findsOneWidget);
         expect(find.text('Tentang Aplikasi'), findsOneWidget);
         expect(find.text('Keluar'), findsOneWidget);
       },
@@ -361,6 +363,56 @@ void main() {
 
         // Mengarahkan ke AdminLoginScreen
         expect(find.byType(AdminLoginScreen), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '6. Menu Informasi dan Sumber: Membuka ClinicalInfoScreen dengan konten identik dan navigasi kembali mulus',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1080, 2400);
+        tester.view.devicePixelRatio = 2.75;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            home: AdminHomeScreen(user: adminUser),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        // Buka Tab Pengaturan
+        await tester.tap(find.byIcon(Icons.settings_outlined));
+        await tester.pumpAndSettle();
+
+        // 1. Verifikasi menu 'Informasi dan Sumber' muncul dengan ikon buku
+        expect(find.text('Informasi dan Sumber'), findsOneWidget);
+        expect(find.byIcon(Icons.menu_book_outlined), findsOneWidget);
+
+        // 2. Klik menu 'Informasi dan Sumber'
+        await tester.tap(find.text('Informasi dan Sumber'));
+        await tester.pumpAndSettle();
+
+        // 3. Verifikasi halaman ClinicalInfoScreen terbuka dengan judul & konten identik POV Pengguna
+        expect(find.byType(ClinicalInfoScreen), findsOneWidget);
+        expect(find.widgetWithText(AppBar, 'Informasi dan Sumber'), findsOneWidget);
+        expect(find.text('Pemberitahuan Medis'), findsOneWidget);
+        expect(find.text('Indeks Massa Tubuh (IMT / BMI)'), findsOneWidget);
+        expect(find.textContaining('Pedoman Nasional Pelayanan Klinis'), findsOneWidget);
+
+        // 4. Verifikasi tombol kembali (back navigation) kembali dengan mulus ke Pengaturan Admin
+        final backButton = find.byIcon(Icons.arrow_back_ios_new_rounded);
+        expect(backButton, findsOneWidget);
+        await tester.tap(backButton);
+        await tester.pumpAndSettle();
+
+        // Kembali ke Pengaturan Admin
+        expect(find.byType(ClinicalInfoScreen), findsNothing);
+        expect(find.widgetWithText(CurvedHeaderScaffold, 'Pengaturan'), findsOneWidget);
+        expect(find.text('Informasi dan Sumber'), findsOneWidget);
       },
     );
   });
