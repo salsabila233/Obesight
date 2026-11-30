@@ -531,33 +531,37 @@ class ReportConfig {
 
   ReportRegionLevel get regionLevel => AdminReportService.resolveRegionLevelFromUnits(selectedRegionUnits);
 
+  static const Set<ReportEksternalSection> allEksternal = {
+    ReportEksternalSection.rekapitulasiSkrining,
+    ReportEksternalSection.distribusiImt,
+    ReportEksternalSection.distribusiTingkatRisiko,
+    ReportEksternalSection.distribusiJenisKelamin,
+    ReportEksternalSection.distribusiUsia,
+    ReportEksternalSection.distribusiDaerah,
+  };
+
+  static const Set<ReportSection> allInternal = {
+    ReportSection.dataPengguna,
+    ReportSection.aktivitasFisik,
+    ReportSection.trenAktivitas,
+    ReportSection.dataImt,
+    ReportSection.makananMinuman,
+    ReportSection.analisisKesimpulan,
+    ReportSection.hasilSkrining,
+    ReportSection.polaTidur,
+    ReportSection.distribusiDaerah,
+  };
+
   const ReportConfig({
     this.type = ReportType.eksternal,
     this.period = ReportPeriod.satuBulan,
     this.customStartDate,
     this.customEndDate,
-    this.selectedEksternalSections = const {
-      ReportEksternalSection.rekapitulasiSkrining,
-      ReportEksternalSection.distribusiImt,
-      ReportEksternalSection.distribusiTingkatRisiko,
-      ReportEksternalSection.distribusiJenisKelamin,
-      ReportEksternalSection.distribusiUsia,
-      ReportEksternalSection.distribusiDaerah,
-    },
-    this.selectedSections = const {
-      ReportSection.dataPengguna,
-      ReportSection.aktivitasFisik,
-      ReportSection.trenAktivitas,
-      ReportSection.dataImt,
-      ReportSection.makananMinuman,
-      ReportSection.analisisKesimpulan,
-      ReportSection.hasilSkrining,
-      ReportSection.polaTidur,
-      ReportSection.distribusiDaerah,
-    },
+    this.selectedEksternalSections = allEksternal,
+    this.selectedSections = allInternal,
     this.includeProvinsi = true,
     this.includeKota = true,
-    this.includeKecamatan = false,
+    this.includeKecamatan = true,
     String? filterProvinsi,
     String? filterKota,
     this.filterKecamatan,

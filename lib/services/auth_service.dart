@@ -628,7 +628,7 @@ class AuthService {
       return {
         'name': _currentUser!.name.isNotEmpty ? _currentUser!.name : (cached?['name'] ?? 'Pengguna ObeSight'),
         'dob': _currentUser!.dob ?? cached?['dob'] ?? '',
-        'gender': _currentUser!.gender ?? cached?['gender'] ?? 'Perempuan',
+        'gender': _currentUser!.gender ?? cached?['gender'] ?? '',
         'email': _currentUser!.email.isNotEmpty ? _currentUser!.email : (cached?['email'] ?? ''),
         'phone': _currentUser!.phone ?? cached?['phone'] ?? '',
         'provinsi': _currentUser!.provinsi ?? cached?['provinsi'] ?? '',
@@ -650,7 +650,7 @@ class AuthService {
     return {
       'name': 'Pengguna ObeSight',
       'dob': '',
-      'gender': 'Perempuan',
+      'gender': '',
       'email': '',
       'phone': '',
       'provinsi': '',

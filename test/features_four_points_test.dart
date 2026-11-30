@@ -109,8 +109,31 @@ void main() {
       await tester.pump();
 
       // Pilih Jenis Kelamin Perempuan
+      await tester.ensureVisible(find.text('Perempuan'));
       await tester.tap(find.text('Perempuan'));
-      await tester.pump();
+      await tester.pumpAndSettle();
+
+      // Pilih Wilayah (Provinsi, Kabupaten/Kota, Kecamatan)
+      final provFinder = find.byKey(const ValueKey('dropdown_provinsi'));
+      await tester.ensureVisible(provFinder);
+      await tester.tap(provFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bali').last);
+      await tester.pumpAndSettle();
+
+      final regFinder = find.byKey(const ValueKey('dropdown_kabupaten_kota'));
+      await tester.ensureVisible(regFinder);
+      await tester.tap(regFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kabupaten Badung').last);
+      await tester.pumpAndSettle();
+
+      final distFinder = find.byKey(const ValueKey('dropdown_kecamatan'));
+      await tester.ensureVisible(distFinder);
+      await tester.tap(distFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kuta').last);
+      await tester.pumpAndSettle();
 
       // Klik tombol Simpan
       final saveButton = find.text('Simpan & Masuk ke Beranda');

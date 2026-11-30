@@ -49,7 +49,7 @@ void main() {
       expect(find.text('Tanggal Cetak'), findsNothing);
     });
 
-    testWidgets('2. Pemilihan Jenis Laporan dan daftar Checkbox terpisah untuk Eksternal dan Internal', (WidgetTester tester) async {
+    testWidgets('2. Pemilihan Jenis Laporan dan daftar Checkbox terpisah untuk Eksternal dan Internal (keduanya nonaktif saat awal)', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.75;
       addTearDown(tester.view.resetPhysicalSize);
@@ -63,15 +63,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Verifikasi dua kartu radio jenis laporan
+      // Verifikasi dua kartu radio jenis laporan sama-sama belum terpilih saat awal
       expect(find.text('Pilih Jenis Laporan'), findsOneWidget);
       expect(find.text('Laporan Eksternal'), findsOneWidget);
       expect(find.text('Laporan Internal'), findsOneWidget);
 
-      // Teks redup "Hanya tersedia untuk Laporan Internal." HARUS TIDAK ADA
-      expect(find.text('Hanya tersedia untuk Laporan Internal.'), findsNothing);
+      // Verifikasi instruksi pilih jenis laporan tampil ketika belum ada yang dipilih
+      expect(
+        find.text('Silakan pilih jenis laporan terlebih dahulu untuk menentukan bagian yang akan dicetak.'),
+        findsOneWidget,
+      );
 
-      // Saat Eksternal (bawaan): 6 bagian Eksternal aktif
+      // Klik Laporan Eksternal
+      await tester.tap(find.text('Laporan Eksternal'));
+      await tester.pumpAndSettle();
+
+      // Saat Eksternal dipilih: 6 bagian Eksternal tampil
       expect(find.text('Rekapitulasi Skrining'), findsOneWidget);
       expect(find.text('Distribusi IMT'), findsOneWidget);
       expect(find.text('Distribusi Tingkat Risiko'), findsOneWidget);
@@ -83,7 +90,7 @@ void main() {
       await tester.tap(find.text('Laporan Internal'));
       await tester.pumpAndSettle();
 
-      // Saat Internal: 9 bagian Internal aktif
+      // Saat Internal dipilih: 9 bagian Internal tampil
       expect(find.text('Data Pengguna'), findsOneWidget);
       expect(find.text('Data IMT'), findsOneWidget);
       expect(find.text('Hasil Skrining'), findsOneWidget);
@@ -112,9 +119,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Pilih Laporan Eksternal terlebih dahulu
+      await tester.tap(find.text('Laporan Eksternal'));
+      await tester.pumpAndSettle();
+
       // Blok Opsi Wilayah lama sudah dihapus
       expect(find.text('Opsi Wilayah'), findsNothing);
       expect(find.text('Tingkat Wilayah'), findsNothing);
+
+      // Saat awal, seluruh checkbox termasuk Distribusi Daerah tidak tercentang, sehingga filter dropdown belum muncul
+      expect(find.text('Filter Provinsi'), findsNothing);
+      expect(find.text('Filter Kota'), findsNothing);
+      expect(find.text('Filter Kecamatan'), findsNothing);
+
+      // Centang Distribusi Daerah
+      await tester.tap(find.text('Distribusi Daerah'));
+      await tester.pumpAndSettle();
 
       // Sub-grup di bawah Distribusi Daerah memuat Provinsi, Kota, Kecamatan
       expect(find.text('Provinsi'), findsWidgets);

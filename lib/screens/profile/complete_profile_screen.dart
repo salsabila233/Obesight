@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../../widgets/app_alert.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -58,9 +58,6 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     final initialDob = (profile['dob']?.isNotEmpty == true)
         ? profile['dob']!
         : (widget.user.dob ?? '');
-    final initialGender = (profile['gender']?.isNotEmpty == true)
-        ? profile['gender']
-        : widget.user.gender;
     final initialPhone = (profile['phone']?.isNotEmpty == true)
         ? profile['phone']!
         : (widget.user.phone ?? '');
@@ -70,10 +67,15 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     _dobController = TextEditingController(text: initialDob);
     _phoneController = TextEditingController(text: initialPhone);
 
-    if (initialGender != null && (initialGender == 'Perempuan' || initialGender == 'Laki-laki')) {
-      _selectedGender = initialGender;
+    // Pilihan Jenis Kelamin harus sama-sama belum terpilih secara default jika belum ditentukan.
+    // Jangan otomatis menetapkan jenis kelamin Perempuan jika profil belum memilihnya.
+    final rawGender = (widget.user.gender != null && widget.user.gender!.isNotEmpty)
+        ? widget.user.gender
+        : (profile['gender']?.isNotEmpty == true ? profile['gender'] : null);
+    if (rawGender != null && (rawGender == 'Perempuan' || rawGender == 'Laki-laki')) {
+      _selectedGender = rawGender;
     } else {
-      _selectedGender = 'Perempuan';
+      _selectedGender = null;
     }
   }
 
@@ -494,8 +496,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                           Expanded(
                             child: _buildGenderOption(
                               label: 'Laki-laki',
-                              symbol: '♂',
-                              symbolColor: const Color(0xFF00BBA7),
+                              icon: Icons.male_rounded,
                               isSelected: _selectedGender == 'Laki-laki',
                               onTap: () => setState(() => _selectedGender = 'Laki-laki'),
                               isDark: isDark,
@@ -505,8 +506,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                           Expanded(
                             child: _buildGenderOption(
                               label: 'Perempuan',
-                              symbol: '♀',
-                              symbolColor: const Color(0xFFD946EF),
+                              icon: Icons.female_rounded,
                               isSelected: _selectedGender == 'Perempuan',
                               onTap: () => setState(() => _selectedGender = 'Perempuan'),
                               isDark: isDark,
@@ -631,36 +631,36 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
 
   Widget _buildGenderOption({
     required String label,
-    required String symbol,
-    required Color symbolColor,
+    required IconData icon,
     required bool isSelected,
     required VoidCallback onTap,
     required bool isDark,
   }) {
-    final activeBg = isDark ? const Color(0xFF1E3A2F) : const Color(0xFFF0FAF5);
+    final activeBg = isDark ? const Color(0xFF1E3A2F) : const Color(0xFFEFF8F3);
     final inactiveBg = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final activeBorder = isDark ? const Color(0xFF58AF86) : const Color(0xFF246B4D);
+    final activeBorder = isDark ? const Color(0xFF58AF86) : const Color(0xFF3B8E67);
     final inactiveBorder = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-    final activeText = isDark ? const Color(0xFF6EE7B7) : const Color(0xFF2E6B4F);
-    final inactiveText = isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
+    final activeText = isDark ? const Color(0xFF6EE7B7) : const Color(0xFF1E5B3E);
+    final inactiveText = isDark ? const Color(0xFF94A3B8) : const Color(0xFF334155);
+    final greyIconColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        height: 50,
+        height: 48,
         decoration: BoxDecoration(
           color: isSelected ? activeBg : inactiveBg,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: isSelected ? activeBorder : inactiveBorder,
-            width: isSelected ? 1.6 : 1.2,
+            width: isSelected ? 1.5 : 1.0,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
+              color: Colors.black.withValues(alpha: isDark ? 0.15 : 0.02),
+              blurRadius: 4,
+              offset: const Offset(0, 1),
             ),
           ],
         ),
@@ -668,22 +668,20 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              symbol,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: symbolColor,
-              ),
+            Icon(
+              icon,
+              size: 20,
+              color: greyIconColor,
             ),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
                 label,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.poppins(
-                  fontSize: 13.5,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                  fontSize: 13,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                   color: isSelected ? activeText : inactiveText,
                 ),
               ),

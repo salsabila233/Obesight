@@ -22,10 +22,13 @@ class AdminPrintReportScreen extends StatefulWidget {
 }
 
 class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
+  ReportType? _selectedType;
   ReportConfig _config = const ReportConfig(
-    includeProvinsi: true,
-    includeKota: true,
-    includeKecamatan: true,
+    selectedEksternalSections: {},
+    selectedSections: {},
+    includeProvinsi: false,
+    includeKota: false,
+    includeKecamatan: false,
   );
   bool _isPrinting = false;
 
@@ -55,13 +58,13 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
     }
   }
 
-  String? get _currentFilterProvinsi => _config.type == ReportType.eksternal
+  String? get _currentFilterProvinsi => _selectedType == ReportType.eksternal
       ? _eksternalFilterProvinsi
       : _internalFilterProvinsi;
-  String? get _currentFilterKota => _config.type == ReportType.eksternal
+  String? get _currentFilterKota => _selectedType == ReportType.eksternal
       ? _eksternalFilterKota
       : _internalFilterKota;
-  String? get _currentFilterKecamatan => _config.type == ReportType.eksternal
+  String? get _currentFilterKecamatan => _selectedType == ReportType.eksternal
       ? _eksternalFilterKecamatan
       : _internalFilterKecamatan;
 
@@ -114,17 +117,15 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
   }
 
   void _onTypeSelected(ReportType type) {
-    if (_config.type == type) return;
+    if (_selectedType == type) return;
     setState(() {
+      _selectedType = type;
       final fp = type == ReportType.eksternal ? _eksternalFilterProvinsi : _internalFilterProvinsi;
       final fc = type == ReportType.eksternal ? _eksternalFilterKota : _internalFilterKota;
       final fk = type == ReportType.eksternal ? _eksternalFilterKecamatan : _internalFilterKecamatan;
 
       _config = _config.copyWith(
         type: type,
-        includeProvinsi: true,
-        includeKota: true,
-        includeKecamatan: true,
         filterProvinsi: () => fp,
         filterKota: () => fc,
         filterKecamatan: () => fk,
@@ -140,7 +141,12 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
       updated.remove(section);
     }
     setState(() {
-      _config = _config.copyWith(selectedSections: updated);
+      _config = _config.copyWith(
+        selectedSections: updated,
+        includeProvinsi: updated.contains(ReportSection.distribusiDaerah),
+        includeKota: updated.contains(ReportSection.distribusiDaerah),
+        includeKecamatan: updated.contains(ReportSection.distribusiDaerah),
+      );
     });
   }
 
@@ -152,7 +158,12 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
       updated.remove(section);
     }
     setState(() {
-      _config = _config.copyWith(selectedEksternalSections: updated);
+      _config = _config.copyWith(
+        selectedEksternalSections: updated,
+        includeProvinsi: updated.contains(ReportEksternalSection.distribusiDaerah),
+        includeKota: updated.contains(ReportEksternalSection.distribusiDaerah),
+        includeKecamatan: updated.contains(ReportEksternalSection.distribusiDaerah),
+      );
     });
   }
 
@@ -161,7 +172,7 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
   void _onFilterProvinsiChanged(String? val) {
     final clean = (val == null || val.toLowerCase().contains('semua')) ? null : val;
     setState(() {
-      if (_config.type == ReportType.eksternal) {
+      if (_selectedType == ReportType.eksternal) {
         _eksternalFilterProvinsi = clean;
         _eksternalFilterKota = null;
         _eksternalFilterKecamatan = null;
@@ -181,7 +192,7 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
   void _onFilterKotaChanged(String? val) {
     final clean = (val == null || val.toLowerCase().contains('semua')) ? null : val;
     setState(() {
-      if (_config.type == ReportType.eksternal) {
+      if (_selectedType == ReportType.eksternal) {
         _eksternalFilterKota = clean;
         _eksternalFilterKecamatan = null;
       } else {
@@ -198,7 +209,7 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
   void _onFilterKecamatanChanged(String? val) {
     final clean = (val == null || val.toLowerCase().contains('semua')) ? null : val;
     setState(() {
-      if (_config.type == ReportType.eksternal) {
+      if (_selectedType == ReportType.eksternal) {
         _eksternalFilterKecamatan = clean;
       } else {
         _internalFilterKecamatan = clean;
@@ -210,14 +221,21 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
   }
 
   Future<void> _handleDownloadOrPrint() async {
-    if (_config.type == ReportType.eksternal && _config.selectedEksternalSections.isEmpty) {
+    if (_selectedType == null) {
+      AppAlert.showError(
+        context,
+        'Silakan pilih jenis laporan (Laporan Eksternal atau Laporan Internal) terlebih dahulu.',
+      );
+      return;
+    }
+    if (_selectedType == ReportType.eksternal && _config.selectedEksternalSections.isEmpty) {
       AppAlert.showError(
         context,
         'Pilih minimal satu bagian laporan untuk mencetak Laporan Eksternal.',
       );
       return;
     }
-    if (_config.type == ReportType.internal && _config.selectedSections.isEmpty) {
+    if (_selectedType == ReportType.internal && _config.selectedSections.isEmpty) {
       AppAlert.showError(
         context,
         'Pilih minimal satu bagian laporan untuk mencetak Laporan Internal.',
@@ -235,7 +253,7 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
       );
 
       final dateStr = DateTime.now().toIso8601String().split('T').first;
-      final fileName = _config.type == ReportType.eksternal
+      final fileName = _selectedType == ReportType.eksternal
           ? 'Laporan_Eksternal_ObeSight_$dateStr.pdf'
           : 'Laporan_Internal_ObeSight_$dateStr.pdf';
 
@@ -268,10 +286,11 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
       periodDates.end,
     );
 
-    final isInternal = _config.type == ReportType.internal;
-    final isPrintDisabled = isInternal
-        ? _config.selectedSections.isEmpty
-        : _config.selectedEksternalSections.isEmpty;
+    final isInternal = _selectedType == ReportType.internal;
+    final isPrintDisabled = _selectedType == null ||
+        (isInternal
+            ? _config.selectedSections.isEmpty
+            : _config.selectedEksternalSections.isEmpty);
 
     return CurvedHeaderScaffold(
       title: 'Cetak Laporan',
@@ -536,7 +555,7 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
     required String description,
     required IconData icon,
   }) {
-    final isSelected = _config.type == type;
+    final isSelected = _selectedType == type;
 
     return Material(
       color: Colors.transparent,
@@ -651,11 +670,36 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
   }
 
   Widget _buildSectionsCheckboxesGrid(bool isDark) {
-    final isDaerahChecked = _config.type == ReportType.eksternal
+    if (_selectedType == null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: Center(
+          child: Text(
+            'Silakan pilih jenis laporan terlebih dahulu untuk menentukan bagian yang akan dicetak.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final isDaerahChecked = _selectedType == ReportType.eksternal
         ? _config.selectedEksternalSections.contains(ReportEksternalSection.distribusiDaerah)
         : _config.selectedSections.contains(ReportSection.distribusiDaerah);
 
-    if (_config.type == ReportType.eksternal) {
+    if (_selectedType == ReportType.eksternal) {
       const col1 = [
         ReportEksternalSection.rekapitulasiSkrining,
         ReportEksternalSection.distribusiImt,
@@ -1072,7 +1116,25 @@ class _AdminPrintReportScreenState extends State<AdminPrintReportScreen> {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: (isDisabled || _isPrinting) ? null : _handleDownloadOrPrint,
+          onTap: _isPrinting
+              ? null
+              : () {
+                  if (isDisabled) {
+                    if (_selectedType == null) {
+                      AppAlert.showError(
+                        context,
+                        'Silakan pilih jenis laporan (Laporan Eksternal atau Internal) terlebih dahulu.',
+                      );
+                    } else {
+                      AppAlert.showError(
+                        context,
+                        'Pilih minimal satu bagian laporan yang ingin dicetak.',
+                      );
+                    }
+                    return;
+                  }
+                  _handleDownloadOrPrint();
+                },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             child: Row(
