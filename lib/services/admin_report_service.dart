@@ -518,9 +518,9 @@ class ReportConfig {
   final String? filterKota;
   final String? filterKecamatan;
 
-  // Kompatibilitas mundur
+  // Kompatibilitas mundur & tanggal cetak
   int? get userLimit => null;
-  DateTime? get printedDate => null;
+  final DateTime? printedDate;
   String? get filterProvince => filterProvinsi;
   String? get filterCity => filterKota;
   Set<ReportRegionUnit> get selectedRegionUnits => {
@@ -562,6 +562,7 @@ class ReportConfig {
     this.includeProvinsi = true,
     this.includeKota = true,
     this.includeKecamatan = true,
+    this.printedDate,
     String? filterProvinsi,
     String? filterKota,
     this.filterKecamatan,
@@ -627,6 +628,7 @@ class ReportConfig {
       filterProvinsi: pFilter,
       filterKota: cFilter,
       filterKecamatan: kFilter,
+      printedDate: printedDate != null ? printedDate() : this.printedDate,
     );
   }
 }

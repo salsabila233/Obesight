@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:obesight/models/screening_history_model.dart';
 import 'package:obesight/models/user_model.dart';
@@ -1181,10 +1182,11 @@ void main() {
       final table2Texts = extractTexts(table2Widget);
       expect(table2Texts.any((t) => t.toLowerCase().contains('proporsi')), isFalse);
 
-      // Validasi format tanda tangan resmi (Tanpa "Pada tanggal :", hanya "Admin ObeSight")
+      // Validasi format tanda tangan resmi (Tanpa "Pada tanggal :", tepat "(Admin ObeSight)")
       expect(allTexts.any((t) => t.contains('Dikeluarkan di :')), isFalse);
       expect(allTexts.any((t) => t.contains('Pada tanggal :')), isFalse);
-      expect(allTexts.any((t) => t.contains('Admin ObeSight')), isTrue);
+      expect(allTexts.any((t) => t == '(Admin ObeSight)'), isTrue);
+      expect(allTexts.where((t) => t == '(Admin ObeSight)').length, 1);
 
       // Nama admin di dalam tanda tangan dihilangkan
       final adminMatches = allTexts.where((t) => t.contains('Hendra Administrator')).length;
@@ -1296,6 +1298,135 @@ void main() {
       expect(regKec.items.length, 1);
       expect(regKec.items.first.label, contains('Muntilan'));
       expect(regKec.hasDistrictData, isTrue);
+    });
+
+    test('5. Validasi Blok Pengesahan Resmi Laporan Eksternal & Retensi Laporan Internal', () async {
+      final printDate = DateTime(2026, 11, 29); // Minggu, 29 November 2026
+      final config = ReportConfig(
+        type: ReportType.eksternal,
+        period: ReportPeriod.satuBulan,
+        printedDate: printDate,
+      );
+
+      final reportData = AdminReportService.computePrintReportData(
+        users: [user1, user2, user3],
+        allScreenings: [scr1, scr2, scr3],
+        config: config,
+        referenceDate: refDate,
+      );
+
+      final widgets = AdminReportPdfService.buildEksternalReportWidgets(
+        reportData,
+        config,
+        adminName: 'Hendra Administrator',
+      );
+
+      List<String> extractTexts(dynamic w) {
+        final res = <String>[];
+        if (w is pw.Text) {
+          res.add(w.text.toPlainText());
+        } else if (w is pw.RichText) {
+          res.add(w.text.toPlainText());
+        } else if (w is pw.TableRow) {
+          for (final cell in w.children) {
+            res.addAll(extractTexts(cell));
+          }
+        } else if (w is pw.MultiChildWidget) {
+          for (final c in w.children) {
+            res.addAll(extractTexts(c));
+          }
+        } else if (w is pw.SingleChildWidget) {
+          if (w.child != null) {
+            res.addAll(extractTexts(w.child!));
+          }
+        } else if (w is pw.Table) {
+          for (final row in w.children) {
+            res.addAll(extractTexts(row));
+          }
+        }
+        return res;
+      }
+
+      final allTexts = <String>[];
+      for (final w in widgets) {
+        allTexts.addAll(extractTexts(w));
+      }
+
+      // Validasi teks pengesahan
+      expect(allTexts.any((t) => t.contains('Minggu, 29 November 2026')), isTrue);
+      expect(allTexts.any((t) => t == '(Admin ObeSight)'), isTrue);
+      expect(allTexts.where((t) => t == '(Admin ObeSight)').length, 1);
+      expect(allTexts.any((t) => t.contains('Pada tanggal')), isFalse);
+      expect(allTexts.any((t) => t.contains('Dikeluarkan di')), isFalse);
+      expect(allTexts.any((t) => t.contains('Dikeluarkan oleh')), isFalse);
+      expect(allTexts.any((t) => t.contains('Hendra Administrator')), isFalse);
+
+      // Validasi struktur blok pengesahan satu kesatuan dengan Bagian IV dan V
+      final lastWidget = widgets.last;
+      expect(lastWidget, isA<pw.Column>());
+      final lastCol = lastWidget as pw.Column;
+      final lastColTexts = extractTexts(lastCol);
+      expect(lastColTexts.any((t) => t.contains('IV. KESIMPULAN DAN SARAN')), isTrue);
+      expect(lastColTexts.any((t) => t.contains('V. PENUTUP')), isTrue);
+      expect(lastColTexts.any((t) => t.contains('Minggu, 29 November 2026')), isTrue);
+      expect(lastColTexts.any((t) => t == '(Admin ObeSight)'), isTrue);
+
+      // Validasi perataan kanan pada pengesahan
+      final alignWidget = lastCol.children.last;
+      expect(alignWidget, isA<pw.Align>());
+      final align = alignWidget as pw.Align;
+      expect(align.alignment, pw.Alignment.centerRight);
+
+      // Validasi ruang kosong tanda tangan dan teks tebal
+      final signCol = align.child as pw.Column;
+      expect(signCol.children[0], isA<pw.Text>());
+      expect((signCol.children[0] as pw.Text).text.toPlainText(), 'Minggu, 29 November 2026');
+      expect(signCol.children[1], isA<pw.SizedBox>());
+      expect((signCol.children[1] as pw.SizedBox).height, 36);
+      expect(signCol.children[2], isA<pw.Text>());
+      final signText = signCol.children[2] as pw.Text;
+      expect(signText.text.toPlainText(), '(Admin ObeSight)');
+      expect(signText.text.style?.fontWeight, pw.FontWeight.bold);
+
+      // Validasi dokumen PDF Laporan Eksternal (Halaman A4 & Pas 2 Halaman)
+      final pdfDoc = AdminReportPdfService.buildReportPdfDocument(
+        reportData,
+        config,
+      );
+      final pdfBytes = await pdfDoc.save();
+      expect(pdfBytes, isNotEmpty);
+      expect(pdfDoc.document.pdfPageList.pages.length, 2);
+      for (final p in pdfDoc.document.pdfPageList.pages) {
+        expect(p.pageFormat.width, PdfPageFormat.a4.width);
+        expect(p.pageFormat.height, PdfPageFormat.a4.height);
+      }
+
+      // Validasi Laporan Internal tidak berubah
+      final configInternal = ReportConfig(
+        type: ReportType.internal,
+        period: ReportPeriod.satuBulan,
+        printedDate: printDate,
+        selectedSections: {
+          ReportSection.dataPengguna,
+          ReportSection.analisisKesimpulan,
+        },
+      );
+      final internalReportData = AdminReportService.computePrintReportData(
+        users: [user1, user2, user3],
+        allScreenings: [scr1, scr2, scr3],
+        config: configInternal,
+        referenceDate: refDate,
+      );
+      final internalPdfDoc = AdminReportPdfService.buildReportPdfDocument(
+        internalReportData,
+        configInternal,
+      );
+      final internalBytes = await internalPdfDoc.save();
+      expect(internalBytes, isNotEmpty);
+      for (final p in internalPdfDoc.document.pdfPageList.pages) {
+        expect(p.pageFormat.width, PdfPageFormat.a4.width);
+        expect(p.pageFormat.height, PdfPageFormat.a4.height);
+      }
     });
   });
 }

@@ -118,6 +118,8 @@ class AdminReportPdfService {
     pw.MemoryImage? logoImage,
   }) {
     final periodRangeUpper = _formatPeriodUppercase(reportData.startDate, reportData.endDate);
+    final printDate = config.printedDate ?? DateTime.now();
+    final printedDateWithDayStr = _formatIndonesianDateWithDay(printDate);
 
     // Hitungan kategori
     final overCount = (reportData.obesityCounts[ObesityCategory.overweightLevel1] ?? 0) +
@@ -513,14 +515,15 @@ class AdminReportPdfService {
           ),
           pw.SizedBox(height: 14),
 
-          // 8. Tanda Tangan Pengesahan Dinas (Format Baru: Hanya "Admin ObeSight" dan ruang tanda tangan kosong)
+          // 8. Tanda Tangan Pengesahan Dinas (Format Resmi: Tanggal cetak, ruang tanda tangan kosong, dan "(Admin ObeSight)")
           pw.Align(
             alignment: pw.Alignment.centerRight,
             child: pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                pw.Text('Admin ObeSight', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
-                pw.SizedBox(height: 35),
+                pw.Text(printedDateWithDayStr, style: const pw.TextStyle(fontSize: 9)),
+                pw.SizedBox(height: 36),
+                pw.Text('(Admin ObeSight)', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
               ],
             ),
           ),
