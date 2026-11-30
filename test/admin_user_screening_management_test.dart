@@ -210,7 +210,7 @@ void main() {
     );
 
     testWidgets(
-      '5. AdminUserListScreen displays all users globally (including 6 admins & regular users) without filtering by logged in admin',
+      '5. AdminUserListScreen displays all regular users and excludes admin accounts from list',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1080, 2400);
         tester.view.devicePixelRatio = 2.75;
@@ -302,13 +302,12 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        // Pastikan akun admin dan pengguna reguler muncul secara global di daftar pengguna
-        expect(find.text('Admin Utama Satu'), findsOneWidget);
-        expect(find.text('Admin Utama Dua'), findsOneWidget);
+        // Pastikan akun admin difilter keluar (tidak pernah muncul di daftar pengguna)
+        expect(find.text('Admin Utama Satu'), findsNothing);
+        expect(find.text('Admin Utama Dua'), findsNothing);
 
-        // Scroll untuk melihat pengguna reguler
-        await tester.drag(find.byType(ListView), const Offset(0, -600));
-        await tester.pumpAndSettle();
+        // Pastikan akun pengguna umum tampil
+        expect(find.text('Siti Rahmawati'), findsOneWidget);
         expect(find.text('Budi Hartono'), findsOneWidget);
 
         // Uji pencarian pengguna
@@ -316,13 +315,14 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Budi Hartono'), findsOneWidget);
-        expect(find.text('Admin Utama Satu'), findsNothing);
+        expect(find.text('Siti Rahmawati'), findsNothing);
 
         // Bersihkan pencarian
         await tester.tap(find.byIcon(Icons.close_rounded));
         await tester.pumpAndSettle();
 
-        expect(find.text('Admin Utama Satu'), findsOneWidget);
+        expect(find.text('Siti Rahmawati'), findsOneWidget);
+        expect(find.text('Budi Hartono'), findsOneWidget);
       },
     );
 

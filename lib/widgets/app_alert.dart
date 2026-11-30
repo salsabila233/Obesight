@@ -54,10 +54,13 @@ class AppAlert {
     final screenHeight = mediaQuery.size.height;
     final topPadding = mediaQuery.padding.top;
 
-    // Posisi tepat di bagian atas layar di bawah status bar
+    // Posisi tepat di bagian atas layar di bawah status bar, dengan batas aman jika Scaffold memiliki bottomNavigationBar
     final double safeTop = topPadding > 0 ? topPadding + 6.0 : 8.0;
     const double bannerHeight = 44.0;
-    final double bottomMargin = (screenHeight - safeTop - bannerHeight).clamp(10.0, screenHeight - 30.0);
+    final double maxSafeMargin = screenHeight - safeTop - bannerHeight - 120.0;
+    final double bottomMargin = maxSafeMargin > 10.0
+        ? maxSafeMargin
+        : (screenHeight - safeTop - bannerHeight).clamp(10.0, 40.0);
 
     Color accentColor;
     IconData icon;

@@ -81,20 +81,25 @@ class AdminUserService {
 
   bool get isFirebaseAvailable => Firebase.apps.isNotEmpty;
 
+  bool _isAdminUser(UserModel u) {
+    final emailLower = u.email.toLowerCase();
+    return u.isAdmin ||
+        u.role == UserRole.admin ||
+        emailLower == 'adminobesight@gmail.com' ||
+        emailLower.contains('adminobesight') ||
+        emailLower == 'admin@obesight.com';
+  }
+
   /// Mendengarkan stream koleksi `users` di Cloud Firestore secara real-time.
   /// Menampilkan semua akun pengguna terdaftar dari Firebase secara otomatis, terurut dari A hingga Z.
-  Stream<List<UserModel>> streamUsers({bool excludeAdmins = false}) {
+  /// Secara default [excludeAdmins] bernilai `true` agar akun admin tidak tercampur di daftar pengguna.
+  Stream<List<UserModel>> streamUsers({bool excludeAdmins = true}) {
     if (!isFirebaseAvailable) {
       final list = _cachedUsers
           .where((u) =>
               !u.name.toLowerCase().contains("hendra") &&
               !u.email.toLowerCase().contains("hendra") &&
-              (!excludeAdmins ||
-                  (!u.isAdmin &&
-                      u.role != UserRole.admin &&
-                      u.email.toLowerCase() != 'adminobesight@gmail.com' &&
-                      !u.email.toLowerCase().contains('adminobesight') &&
-                      u.email.toLowerCase() != 'admin@obesight.com')))
+              (!excludeAdmins || !_isAdminUser(u)))
           .toList();
       list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       return Stream.value(list);
@@ -115,12 +120,19 @@ class AdminUserService {
             continue;
           }
 
-          if (excludeAdmins &&
-              (user.isAdmin ||
-                  user.role == UserRole.admin ||
-                  emailLower == 'adminobesight@gmail.com' ||
-                  emailLower.contains('adminobesight') ||
-                  emailLower == 'admin@obesight.com')) {
+          // Filter akun admin secara ketat (role admin/Admin, isAdmin true, atau email admin)
+          final rawRole = (data['role'] as String? ?? '').toLowerCase().trim();
+          final isAdminDoc = user.isAdmin ||
+              user.role == UserRole.admin ||
+              rawRole == 'admin' ||
+              rawRole == 'administrator' ||
+              data['isAdmin'] == true ||
+              data['is_admin'] == true ||
+              emailLower == 'adminobesight@gmail.com' ||
+              emailLower.contains('adminobesight') ||
+              emailLower == 'admin@obesight.com';
+
+          if (excludeAdmins && isAdminDoc) {
             continue;
           }
 
@@ -137,26 +149,22 @@ class AdminUserService {
       return users;
     }).handleError((error, stackTrace) {
       debugPrint('[AdminUserService] Notice streamUsers error: $error');
-      return _cachedUsers;
+      final fallback = _cachedUsers.where((u) => !excludeAdmins || !_isAdminUser(u)).toList();
+      return fallback;
     });
   }
 
   /// Mengambil data seluruh pengguna secara langsung dari Firestore (server/cache)
   Future<List<UserModel>> fetchUsers({
     Source source = Source.serverAndCache,
-    bool excludeAdmins = false,
+    bool excludeAdmins = true,
   }) async {
     if (!isFirebaseAvailable) {
       final list = _cachedUsers
           .where((u) =>
               !u.name.toLowerCase().contains("hendra") &&
               !u.email.toLowerCase().contains("hendra") &&
-              (!excludeAdmins ||
-                  (!u.isAdmin &&
-                      u.role != UserRole.admin &&
-                      u.email.toLowerCase() != 'adminobesight@gmail.com' &&
-                      !u.email.toLowerCase().contains('adminobesight') &&
-                      u.email.toLowerCase() != 'admin@obesight.com')))
+              (!excludeAdmins || !_isAdminUser(u)))
           .toList();
       list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       return list;
@@ -179,12 +187,18 @@ class AdminUserService {
             continue;
           }
 
-          if (excludeAdmins &&
-              (user.isAdmin ||
-                  user.role == UserRole.admin ||
-                  emailLower == 'adminobesight@gmail.com' ||
-                  emailLower.contains('adminobesight') ||
-                  emailLower == 'admin@obesight.com')) {
+          final rawRole = (data['role'] as String? ?? '').toLowerCase().trim();
+          final isAdminDoc = user.isAdmin ||
+              user.role == UserRole.admin ||
+              rawRole == 'admin' ||
+              rawRole == 'administrator' ||
+              data['isAdmin'] == true ||
+              data['is_admin'] == true ||
+              emailLower == 'adminobesight@gmail.com' ||
+              emailLower.contains('adminobesight') ||
+              emailLower == 'admin@obesight.com';
+
+          if (excludeAdmins && isAdminDoc) {
             continue;
           }
 
@@ -201,23 +215,19 @@ class AdminUserService {
       return users;
     } catch (e) {
       debugPrint('[AdminUserService] Notice fetchUsers error: $e');
-      return _cachedUsers;
+      final fallback = _cachedUsers.where((u) => !excludeAdmins || !_isAdminUser(u)).toList();
+      return fallback;
     }
   }
 
   /// Mendengarkan jumlah seluruh pengguna terdaftar secara real-time
-  Stream<int> streamUsersCount({bool excludeAdmins = false}) {
+  Stream<int> streamUsersCount({bool excludeAdmins = true}) {
     if (!isFirebaseAvailable) {
       return Stream.value(_cachedUsers
           .where((u) =>
               !u.name.toLowerCase().contains("hendra") &&
               !u.email.toLowerCase().contains("hendra") &&
-              (!excludeAdmins ||
-                  (!u.isAdmin &&
-                      u.role != UserRole.admin &&
-                      u.email.toLowerCase() != 'adminobesight@gmail.com' &&
-                      !u.email.toLowerCase().contains('adminobesight') &&
-                      u.email.toLowerCase() != 'admin@obesight.com')))
+              (!excludeAdmins || !_isAdminUser(u)))
           .length);
     }
 
@@ -227,8 +237,11 @@ class AdminUserService {
         final data = doc.data();
         final nameLower = (data['name'] as String? ?? '').toLowerCase();
         final emailLower = (data['email'] as String? ?? '').toLowerCase();
-        final role = (data['role'] as String? ?? '').toLowerCase();
-        final isAdmin = data['isAdmin'] == true || role == 'admin';
+        final role = (data['role'] as String? ?? '').toLowerCase().trim();
+        final isAdmin = data['isAdmin'] == true ||
+            data['is_admin'] == true ||
+            role == 'admin' ||
+            role == 'administrator';
 
         if (nameLower.contains('hendra') || emailLower.contains('hendra')) {
           continue;
@@ -245,7 +258,7 @@ class AdminUserService {
         count++;
       }
       return count;
-    }).handleError((_) => _cachedUsers.length);
+    }).handleError((_) => _cachedUsers.where((u) => !excludeAdmins || !_isAdminUser(u)).length);
   }
 
   final Map<String, List<ScreeningHistoryItem>> _mockUserScreenings = {};
@@ -578,25 +591,31 @@ class AdminUserService {
     try {
       final userDocRef = _firestore.collection('users').doc(cleanId);
 
-      // 1. Hapus subkoleksi 'screenings' terisolasi hanya untuk user ini
-      final screeningsSnap = await userDocRef.collection('screenings').get();
-      for (final doc in screeningsSnap.docs) {
-        await doc.reference.delete();
-      }
+      // 1. Langsung hapus dokumen utama profil pengguna di Firestore agar instan
+      await userDocRef.delete();
 
-      // 2. Hapus subkoleksi 'sleep_records' terisolasi hanya untuk user ini
-      final sleepSnap = await userDocRef.collection('sleep_records').get();
-      for (final doc in sleepSnap.docs) {
-        await doc.reference.delete();
-      }
+      // 2. Bersihkan subkoleksi data terkait secara asinkron tanpa memblokir penghapusan dokumen utama
+      try {
+        final screeningsSnap = await userDocRef.collection('screenings').get();
+        for (final doc in screeningsSnap.docs) {
+          await doc.reference.delete();
+        }
+      } catch (_) {}
 
-      // 3. Hapus subkoleksi 'nutrition_progress' terisolasi hanya untuk user ini
-      final nutritionSnap = await userDocRef.collection('nutrition_progress').get();
-      for (final doc in nutritionSnap.docs) {
-        await doc.reference.delete();
-      }
+      try {
+        final sleepSnap = await userDocRef.collection('sleep_records').get();
+        for (final doc in sleepSnap.docs) {
+          await doc.reference.delete();
+        }
+      } catch (_) {}
 
-      // 4. Hapus data aktivitas fisik terkait pengguna jika ada
+      try {
+        final nutritionSnap = await userDocRef.collection('nutrition_progress').get();
+        for (final doc in nutritionSnap.docs) {
+          await doc.reference.delete();
+        }
+      } catch (_) {}
+
       try {
         final actSnap = await _firestore
             .collection('progress_aktivitas_fisik')
@@ -607,7 +626,6 @@ class AdminUserService {
         }
       } catch (_) {}
 
-      // 5. Hapus riwayat kalkulator IMT terkait pengguna jika ada
       try {
         final imtSnap = await _firestore
             .collection('kalkulator_imt')
@@ -617,9 +635,6 @@ class AdminUserService {
           await doc.reference.delete();
         }
       } catch (_) {}
-
-      // 6. Hapus dokumen utama profil pengguna
-      await userDocRef.delete();
 
       debugPrint('[AdminUserService] Successfully deleted isolated user $cleanId');
       return true;

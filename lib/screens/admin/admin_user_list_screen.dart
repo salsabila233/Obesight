@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../models/user_model.dart';
@@ -27,6 +29,7 @@ class AdminUserListScreen extends StatefulWidget {
 class _AdminUserListScreenState extends State<AdminUserListScreen> {
   final _adminUserService = AdminUserService.instance;
   final _searchController = TextEditingController();
+  final Set<String> _locallyDeletedUserIds = {};
   String _searchQuery = '';
 
   @override
@@ -172,7 +175,29 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
     );
 
     if (confirmed == true && mounted) {
-      final success = await _adminUserService.deleteUserAccount(user.id);
+      final userId = user.id;
+
+      // 1. Langsung perbarui state lokal seketika agar item otomatis hilang dari layar tanpa menunggu
+      setState(() {
+        _locallyDeletedUserIds.add(userId);
+      });
+
+      bool success = false;
+      try {
+        if (Firebase.apps.isNotEmpty) {
+          // 2. Jalankan perintah penghapusan dokumen langsung ke Firestore
+          await FirebaseFirestore.instance
+              .collection('users')
+              .doc(userId)
+              .delete();
+        }
+        // 3. Jalankan juga pembersihan akun dan subkoleksi melalui AdminUserService
+        success = await _adminUserService.deleteUserAccount(userId);
+      } catch (e) {
+        debugPrint('[AdminUserListScreen] Error deleting user $userId from Firestore: $e');
+        success = await _adminUserService.deleteUserAccount(userId);
+      }
+
       if (mounted) {
         if (success) {
           AppAlert.showSuccess(
@@ -180,6 +205,10 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
             'Akun pengguna "$displayName" berhasil dihapus.',
           );
         } else {
+          // Jika gagal, kembalikan user ke daftar tampilan
+          setState(() {
+            _locallyDeletedUserIds.remove(userId);
+          });
           AppAlert.showError(
             context,
             'Gagal menghapus akun pengguna.',
@@ -318,7 +347,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
             // 2. Daftar Pengguna dari Stream Firestore Realtime
             Expanded(
               child: StreamBuilder<List<UserModel>>(
-                stream: _adminUserService.streamUsers(),
+                stream: _adminUserService.streamUsers(excludeAdmins: true),
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting &&
                       !snapshot.hasData) {
@@ -385,7 +414,24 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                     );
                   }
 
-                  final allUsers = snapshot.data ?? [];
+                  final rawUsers = snapshot.data ?? [];
+                  final allUsers = rawUsers.where((u) {
+                    if (_locallyDeletedUserIds.contains(u.id)) return false;
+                    final emailLower = u.email.toLowerCase();
+                    final nameLower = u.name.toLowerCase();
+                    // Saring akun Dokter Hendra
+                    if (nameLower.contains('hendra') || emailLower.contains('hendra')) {
+                      return false;
+                    }
+                    // Filter/kecualikan seluruh akun admin (role admin, isAdmin true, email admin)
+                    final isAdmin = u.isAdmin ||
+                        u.role == UserRole.admin ||
+                        emailLower == 'adminobesight@gmail.com' ||
+                        emailLower.contains('adminobesight') ||
+                        emailLower == 'admin@obesight.com';
+                    return !isAdmin;
+                  }).toList();
+
                   final query = _searchQuery.trim().toLowerCase();
 
                   final filteredUsers = allUsers.where((u) {
@@ -778,24 +824,23 @@ class _AdminUserCardItem extends StatelessWidget {
                       children: [
                         Tooltip(
                           message: 'Hapus Pengguna',
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: onDelete,
-                              borderRadius: BorderRadius.circular(8),
-                              child: Container(
-                                padding: const EdgeInsets.all(6),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF450A0A)
-                                      : const Color(0xFFFEE2E2),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  color: Color(0xFFDC2626),
-                                  size: 16,
-                                ),
+                          child: IconButton(
+                            onPressed: onDelete,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            splashRadius: 20,
+                            icon: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(0xFF450A0A)
+                                    : const Color(0xFFFEE2E2),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(
+                                Icons.delete_outline_rounded,
+                                color: Color(0xFFDC2626),
+                                size: 16,
                               ),
                             ),
                           ),
