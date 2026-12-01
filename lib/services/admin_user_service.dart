@@ -110,6 +110,10 @@ class AdminUserService {
       for (final doc in snapshot.docs) {
         try {
           final data = doc.data();
+          if (data['isDeleted'] == true ||
+              data['status']?.toString().toLowerCase() == 'deleted') {
+            continue;
+          }
           final user = UserModel.fromMap(data, doc.id);
           final nameLower = user.name.toLowerCase();
           final emailLower = user.email.toLowerCase();
@@ -177,6 +181,10 @@ class AdminUserService {
       for (final doc in snapshot.docs) {
         try {
           final data = doc.data();
+          if (data['isDeleted'] == true ||
+              data['status']?.toString().toLowerCase() == 'deleted') {
+            continue;
+          }
           final user = UserModel.fromMap(data, doc.id);
           final nameLower = user.name.toLowerCase();
           final emailLower = user.email.toLowerCase();
@@ -235,6 +243,10 @@ class AdminUserService {
       int count = 0;
       for (final doc in snapshot.docs) {
         final data = doc.data();
+        if (data['isDeleted'] == true ||
+            data['status']?.toString().toLowerCase() == 'deleted') {
+          continue;
+        }
         final nameLower = (data['name'] as String? ?? '').toLowerCase();
         final emailLower = (data['email'] as String? ?? '').toLowerCase();
         final role = (data['role'] as String? ?? '').toLowerCase().trim();

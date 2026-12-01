@@ -615,5 +615,87 @@ void main() {
       expect(find.text('Belum ada data pengguna pada rentang ini'), findsOneWidget);
       expect(find.text('Silakan pilih rentang tanggal lain untuk memuat data.'), findsOneWidget);
     });
+
+    test('UserModel menyinkronkan field kota, alamatDetail, provinsi, kecamatan dengan konsisten', () {
+      final parsedFromFirestore = UserModel.fromMap({
+        'uid': 'uid_sync_01',
+        'name': 'Rina Kusuma',
+        'email': 'rina@example.com',
+        'gender': 'Perempuan',
+        'provinsi': 'Jawa Tengah',
+        'kota': 'Kota Semarang',
+        'kecamatan': 'Tembalang',
+        'alamatDetail': 'Jl. Prof. Soedarto No. 10',
+      }, 'uid_sync_01');
+
+      expect(parsedFromFirestore.provinsi, equals('Jawa Tengah'));
+      expect(parsedFromFirestore.kabupatenKota, equals('Kota Semarang'));
+      expect(parsedFromFirestore.kecamatan, equals('Tembalang'));
+      expect(parsedFromFirestore.alamatDetail, equals('Jl. Prof. Soedarto No. 10'));
+      expect(parsedFromFirestore.addressDisplay, contains('Jl. Prof. Soedarto No. 10'));
+      expect(parsedFromFirestore.addressDisplay, contains('Kec. Tembalang'));
+
+      final serialized = parsedFromFirestore.toMap();
+      expect(serialized['provinsi'], equals('Jawa Tengah'));
+      expect(serialized['kota'], equals('Kota Semarang'));
+      expect(serialized['kabupatenKota'], equals('Kota Semarang'));
+      expect(serialized['kecamatan'], equals('Tembalang'));
+      expect(serialized['alamatDetail'], equals('Jl. Prof. Soedarto No. 10'));
+    });
+
+    test('Pembaruan alamat pada dokumen users/{uid} langsung tercermin di laporan dan filter wilayah', () {
+      final now = DateTime.now();
+      final userInitial = UserModel(
+        id: 'u_addr_sync',
+        name: 'Andi Pratama',
+        email: 'andi@example.com',
+        username: 'andi',
+        role: UserRole.user,
+        gender: 'Laki-laki',
+        provinsi: 'Jawa Barat',
+        kabupatenKota: 'Kota Bandung',
+        kecamatan: 'Coblong',
+        createdAt: now.subtract(const Duration(days: 5)),
+      );
+
+      final screening = ScreeningHistoryItem(
+        id: 'scr_addr_sync',
+        userId: 'u_addr_sync',
+        date: now.subtract(const Duration(days: 1)),
+        bmi: 24.5,
+        risk: 'Sedang',
+        category: 'Normal',
+        skriningData: SkriningData(weight: 72, height: 171, gender: 'Laki-laki', age: 27),
+      );
+
+      final beforeUpdate = AdminReportService.computePrintReportData(
+        users: [userInitial],
+        allScreenings: [screening],
+        config: const ReportConfig(period: ReportPeriod.satuBulan),
+      );
+      expect(beforeUpdate.regionRows.any((r) => r.label.contains('Bandung')), isTrue);
+
+      final userUpdated = UserModel.fromMap({
+        'uid': 'u_addr_sync',
+        'name': userInitial.name,
+        'email': userInitial.email,
+        'gender': userInitial.gender,
+        'provinsi': 'DI Yogyakarta',
+        'kota': 'Kabupaten Sleman',
+        'kabupatenKota': 'Kabupaten Sleman',
+        'kecamatan': 'Depok',
+        'alamatDetail': 'Jl. Kaliurang KM 6',
+        'alamat': 'Jl. Kaliurang KM 6, Kec. Depok, Kabupaten Sleman, DI Yogyakarta',
+        'address': 'Jl. Kaliurang KM 6, Kec. Depok, Kabupaten Sleman, DI Yogyakarta',
+      }, 'u_addr_sync');
+
+      final afterUpdate = AdminReportService.computePrintReportData(
+        users: [userUpdated],
+        allScreenings: [screening],
+        config: const ReportConfig(period: ReportPeriod.satuBulan),
+      );
+      expect(afterUpdate.regionRows.any((r) => r.label.contains('Bandung')), isFalse);
+      expect(afterUpdate.regionRows.any((r) => r.label.contains('Sleman')), isTrue);
+    });
   });
 }

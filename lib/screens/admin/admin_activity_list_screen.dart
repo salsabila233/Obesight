@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../models/article_model.dart';
 import '../../models/user_model.dart';
+import '../../services/admin_user_service.dart';
 import '../../services/article_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/physical_activity_service.dart';
@@ -206,7 +207,9 @@ class _AdminActivityListScreenState extends State<AdminActivityListScreen> {
               // 3. Activity Stream Builder & Card List
               Expanded(
                 child: StreamBuilder<List<UserModel>>(
-                  stream: _authService.getAllUsersStream(excludeAdmins: true),
+                  stream: AdminUserService.instance.isFirebaseAvailable
+                      ? AdminUserService.instance.streamUsers(excludeAdmins: true)
+                      : _authService.getAllUsersStream(excludeAdmins: true),
                   builder: (context, userSnap) {
                     return StreamBuilder<List<ArticleModel>>(
                       stream: _articleService.getAllArticlesStream(),

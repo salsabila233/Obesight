@@ -22,6 +22,7 @@ class UserModel {
   final String? kabupatenKotaId;
   final String? kecamatan;
   final String? kecamatanId;
+  final String? alamatDetail;
   final bool isBiodataComplete;
   final double bmiScore;
   final String bmiCategory;
@@ -50,6 +51,7 @@ class UserModel {
     this.kabupatenKotaId,
     this.kecamatan,
     this.kecamatanId,
+    this.alamatDetail,
     this.isBiodataComplete = false,
     this.bmiScore = 22.8,
     this.bmiCategory = 'Normal',
@@ -71,10 +73,16 @@ class UserModel {
       (kecamatan != null && kecamatan!.trim().isNotEmpty);
 
   String get formattedAddress {
+    final detail = alamatDetail?.trim() ?? '';
     if (hasStructuredAddress) {
-      return 'Kec. ${kecamatan!.trim()}, ${kabupatenKota!.trim()}, ${provinsi!.trim()}';
+      final base =
+          'Kec. ${kecamatan!.trim()}, ${kabupatenKota!.trim()}, ${provinsi!.trim()}';
+      return detail.isNotEmpty ? '$detail, $base' : base;
     }
     final parts = <String>[];
+    if (detail.isNotEmpty) {
+      parts.add(detail);
+    }
     if (kecamatan != null && kecamatan!.trim().isNotEmpty) {
       final k = kecamatan!.trim();
       parts.add(k.toLowerCase().startsWith('kec') ? k : 'Kec. $k');
@@ -95,10 +103,16 @@ class UserModel {
   }
 
   String get addressDisplay {
+    final detail = alamatDetail?.trim() ?? '';
     if (hasStructuredAddress) {
-      return 'Kec. ${kecamatan!.trim()}, ${kabupatenKota!.trim()}, ${provinsi!.trim()}';
+      final base =
+          'Kec. ${kecamatan!.trim()}, ${kabupatenKota!.trim()}, ${provinsi!.trim()}';
+      return detail.isNotEmpty ? '$detail, $base' : base;
     }
     final parts = <String>[];
+    if (detail.isNotEmpty) {
+      parts.add(detail);
+    }
     if (kecamatan != null && kecamatan!.trim().isNotEmpty) {
       final k = kecamatan!.trim();
       parts.add(k.toLowerCase().startsWith('kec') ? k : 'Kec. $k');
@@ -120,11 +134,13 @@ class UserModel {
 
   /// Baris terstruktur alamat untuk Halaman Profil & Detail Admin
   List<Map<String, String>> get addressRows {
+    final detail = alamatDetail?.trim() ?? '';
     if (hasStructuredAddress) {
       return [
         {'label': 'Provinsi', 'value': provinsi!.trim()},
         {'label': 'Kabupaten/Kota', 'value': kabupatenKota!.trim()},
         {'label': 'Kecamatan', 'value': kecamatan!.trim()},
+        if (detail.isNotEmpty) {'label': 'Detail Alamat', 'value': detail},
       ];
     }
     final rows = <Map<String, String>>[];
@@ -136,6 +152,9 @@ class UserModel {
     }
     if (kecamatan != null && kecamatan!.trim().isNotEmpty) {
       rows.add({'label': 'Kecamatan', 'value': kecamatan!.trim()});
+    }
+    if (detail.isNotEmpty) {
+      rows.add({'label': 'Detail Alamat', 'value': detail});
     }
     if (rows.isNotEmpty) return rows;
     if (address != null && address!.trim().isNotEmpty) {
@@ -416,6 +435,12 @@ class UserModel {
         ?.toString()
         .trim();
     final kecamatanId = (map['kecamatanId'] ?? map['districtId'])?.toString().trim();
+    final alamatDetail = (map['alamatDetail'] ??
+            map['alamat_detail'] ??
+            map['detailAlamat'] ??
+            map['detail_alamat'])
+        ?.toString()
+        .trim();
 
     String? resolvedAddress = (rawAddress != null && rawAddress.isNotEmpty) ? rawAddress : null;
     if (resolvedAddress == null &&
@@ -425,7 +450,10 @@ class UserModel {
         kabupatenKota.isNotEmpty &&
         kecamatan != null &&
         kecamatan.isNotEmpty) {
-      resolvedAddress = 'Kec. $kecamatan, $kabupatenKota, $provinsi';
+      final base = 'Kec. $kecamatan, $kabupatenKota, $provinsi';
+      resolvedAddress = (alamatDetail != null && alamatDetail.isNotEmpty)
+          ? '$alamatDetail, $base'
+          : base;
     }
 
     final bool isBioComplete = (map['isBiodataComplete'] == true) ||
@@ -472,6 +500,7 @@ class UserModel {
       kabupatenKotaId: (kabupatenKotaId != null && kabupatenKotaId.isNotEmpty) ? kabupatenKotaId : null,
       kecamatan: (kecamatan != null && kecamatan.isNotEmpty) ? kecamatan : null,
       kecamatanId: (kecamatanId != null && kecamatanId.isNotEmpty) ? kecamatanId : null,
+      alamatDetail: (alamatDetail != null && alamatDetail.isNotEmpty) ? alamatDetail : null,
       isBiodataComplete: isBioComplete,
       bmiScore: bmiVal,
       bmiCategory: bmiCat,
@@ -483,9 +512,14 @@ class UserModel {
   }
 
   Map<String, dynamic> toMap() {
+    final detail = alamatDetail?.trim() ?? '';
     final effectiveAddress = (address != null && address!.isNotEmpty)
         ? address!
-        : (hasStructuredAddress ? 'Kec. $kecamatan, $kabupatenKota, $provinsi' : '');
+        : (hasStructuredAddress
+            ? (detail.isNotEmpty
+                ? '$detail, Kec. $kecamatan, $kabupatenKota, $provinsi'
+                : 'Kec. $kecamatan, $kabupatenKota, $provinsi')
+            : detail);
 
     return {
       'uid': id,
@@ -505,10 +539,12 @@ class UserModel {
       'address': effectiveAddress,
       'provinsi': provinsi ?? '',
       'provinsiId': provinsiId ?? '',
+      'kota': kabupatenKota ?? '',
       'kabupatenKota': kabupatenKota ?? '',
       'kabupatenKotaId': kabupatenKotaId ?? '',
       'kecamatan': kecamatan ?? '',
       'kecamatanId': kecamatanId ?? '',
+      'alamatDetail': detail,
       'isBiodataComplete': isBiodataComplete,
       'bmiScore': bmiScore,
       'bmiCategory': bmiCategory,
@@ -539,6 +575,7 @@ class UserModel {
     String? kabupatenKotaId,
     String? kecamatan,
     String? kecamatanId,
+    String? alamatDetail,
     bool? isBiodataComplete,
     double? bmiScore,
     String? bmiCategory,
@@ -567,6 +604,7 @@ class UserModel {
       kabupatenKotaId: kabupatenKotaId ?? this.kabupatenKotaId,
       kecamatan: kecamatan ?? this.kecamatan,
       kecamatanId: kecamatanId ?? this.kecamatanId,
+      alamatDetail: alamatDetail ?? this.alamatDetail,
       isBiodataComplete: isBiodataComplete ?? this.isBiodataComplete,
       bmiScore: bmiScore ?? this.bmiScore,
       bmiCategory: bmiCategory ?? this.bmiCategory,

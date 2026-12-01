@@ -34,6 +34,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   late TextEditingController _emailController;
   late TextEditingController _dobController;
   late TextEditingController _phoneController;
+  late TextEditingController _alamatDetailController;
 
   WilayahSelection _wilayahSelection = const WilayahSelection();
   String? _selectedGender;
@@ -61,11 +62,15 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     final initialPhone = (profile['phone']?.isNotEmpty == true)
         ? profile['phone']!
         : (widget.user.phone ?? '');
+    final initialAlamatDetail = (profile['alamatDetail']?.isNotEmpty == true)
+        ? profile['alamatDetail']!
+        : (widget.user.alamatDetail ?? '');
 
     _nameController = TextEditingController(text: initialName);
     _emailController = TextEditingController(text: initialEmail);
     _dobController = TextEditingController(text: initialDob);
     _phoneController = TextEditingController(text: initialPhone);
+    _alamatDetailController = TextEditingController(text: initialAlamatDetail);
 
     // Pilihan Jenis Kelamin harus sama-sama belum terpilih secara default jika belum ditentukan.
     // Jangan otomatis menetapkan jenis kelamin Perempuan jika profil belum memilihnya.
@@ -85,6 +90,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     _emailController.dispose();
     _dobController.dispose();
     _phoneController.dispose();
+    _alamatDetailController.dispose();
     super.dispose();
   }
 
@@ -171,7 +177,11 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     final dob = _dobController.text.trim();
     final gender = _selectedGender!;
     final phone = _phoneController.text.trim();
-    final address = _wilayahSelection.formattedAddress;
+    final alamatDetail = _alamatDetailController.text.trim();
+    final wilayahAddress = _wilayahSelection.formattedAddress;
+    final address = alamatDetail.isNotEmpty
+        ? (wilayahAddress.isNotEmpty ? '$alamatDetail, $wilayahAddress' : alamatDetail)
+        : wilayahAddress;
 
     // 1. Simpan secara asinkron ke AuthService & Cloud Firestore users/{uid}
     await _authService.updateUserProfile(
@@ -186,6 +196,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       kabupatenKotaId: _wilayahSelection.kabupatenKotaId,
       kecamatan: _wilayahSelection.kecamatanName,
       kecamatanId: _wilayahSelection.kecamatanId,
+      alamatDetail: alamatDetail,
       address: address,
     );
 
@@ -206,6 +217,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       kabupatenKotaId: _wilayahSelection.kabupatenKotaId,
       kecamatan: _wilayahSelection.kecamatanName,
       kecamatanId: _wilayahSelection.kecamatanId,
+      alamatDetail: alamatDetail.isNotEmpty ? alamatDetail : null,
       address: address,
       isBiodataComplete: true,
     );
@@ -568,6 +580,27 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                         onChanged: (sel) {
                           _wilayahSelection = sel;
                         },
+                      ),
+
+                      const SizedBox(height: 18),
+
+                      // Field 7: Detail Alamat (Opsional)
+                      Text(
+                        'Detail Alamat (Opsional)',
+                        style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: textDark,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        controller: _alamatDetailController,
+                        style: GoogleFonts.poppins(fontSize: 13.5, color: textDark),
+                        decoration: InputDecoration(
+                          hintText: 'Contoh: Jl. Melati No. 12 RT 02/RW 04',
+                          prefixIcon: Icon(Icons.home_outlined, color: textMuted, size: 20),
+                        ),
                       ),
                     ],
                   ),

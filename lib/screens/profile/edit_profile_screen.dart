@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../widgets/app_alert.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -31,7 +31,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late TextEditingController _dobController;
   late TextEditingController _emailController;
   late TextEditingController _phoneController;
+  late TextEditingController _alamatDetailController;
   late String _selectedGender;
+  bool _isSaving = false;
 
   // State dropdown wilayah
   WilayahSelection _wilayahSelection = const WilayahSelection();
@@ -51,6 +53,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late String _initialKabupatenKotaId;
   late String _initialKecamatan;
   late String _initialKecamatanId;
+  late String _initialAlamatDetail;
   late String _initialGender;
   late String _initialPhotoPath;
   late bool _initialIsRemoved;
@@ -64,10 +67,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _initialPhone = widget.initialProfile['phone'] ?? '';
     _initialProvinsi = widget.initialProfile['provinsi'] ?? widget.user.provinsi ?? '';
     _initialProvinsiId = widget.initialProfile['provinsiId'] ?? widget.user.provinsiId ?? '';
-    _initialKabupatenKota = widget.initialProfile['kabupatenKota'] ?? widget.user.kabupatenKota ?? '';
+    _initialKabupatenKota = widget.initialProfile['kabupatenKota'] ??
+        widget.initialProfile['kota'] ??
+        widget.user.kabupatenKota ??
+        '';
     _initialKabupatenKotaId = widget.initialProfile['kabupatenKotaId'] ?? widget.user.kabupatenKotaId ?? '';
     _initialKecamatan = widget.initialProfile['kecamatan'] ?? widget.user.kecamatan ?? '';
     _initialKecamatanId = widget.initialProfile['kecamatanId'] ?? widget.user.kecamatanId ?? '';
+    _initialAlamatDetail = widget.initialProfile['alamatDetail'] ?? widget.user.alamatDetail ?? '';
     _initialGender = widget.initialProfile['gender'] ?? 'Perempuan';
     _initialPhotoPath = widget.initialProfile['photo_path'] ?? '';
     _initialIsRemoved = widget.initialProfile['avatar'] == 'removed';
@@ -76,6 +83,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _dobController = TextEditingController(text: _initialDob);
     _emailController = TextEditingController(text: _initialEmail);
     _phoneController = TextEditingController(text: _initialPhone);
+    _alamatDetailController = TextEditingController(text: _initialAlamatDetail);
     _selectedGender = _initialGender.isNotEmpty ? _initialGender : 'Perempuan';
 
     _wilayahSelection = WilayahSelection(
@@ -97,6 +105,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _dobController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
+    _alamatDetailController.dispose();
     super.dispose();
   }
 
@@ -109,6 +118,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final isProvinsiChanged = (_wilayahSelection.provinsiName ?? '') != _initialProvinsi;
     final isKabupatenKotaChanged = (_wilayahSelection.kabupatenKotaName ?? '') != _initialKabupatenKota;
     final isKecamatanChanged = (_wilayahSelection.kecamatanName ?? '') != _initialKecamatan;
+    final isAlamatDetailChanged = _alamatDetailController.text.trim() != _initialAlamatDetail;
     final isGenderChanged = _selectedGender != _initialGender;
     final isPhotoChanged = _selectedImageFile != null || (_isPhotoRemoved != _initialIsRemoved);
 
@@ -119,6 +129,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         isProvinsiChanged ||
         isKabupatenKotaChanged ||
         isKecamatanChanged ||
+        isAlamatDetailChanged ||
         isGenderChanged ||
         isPhotoChanged;
   }
@@ -367,8 +378,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   /// Menyimpan perubahan dan kembali ke Halaman Profil Saya
-  void _saveProfileAndPop() {
+  Future<void> _saveProfileAndPop() async {
+    if (_isSaving) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    setState(() {
+      _isSaving = true;
+    });
 
     String? photoPathToSave;
     String? avatarToSave;
@@ -384,9 +400,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       avatarToSave = widget.initialProfile['avatar'];
     }
 
-    final effectiveAddress = _wilayahSelection.formattedAddress;
+    final detailText = _alamatDetailController.text.trim();
+    final wilayahAddress = _wilayahSelection.formattedAddress;
+    final effectiveAddress = detailText.isNotEmpty
+        ? (wilayahAddress.isNotEmpty ? '$detailText, $wilayahAddress' : detailText)
+        : wilayahAddress;
 
-    _authService.updateUserProfile(
+    await _authService.updateUserProfile(
       userId: widget.user.id,
       name: _nameController.text.trim(),
       dob: _dobController.text.trim(),
@@ -399,10 +419,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       kabupatenKotaId: _wilayahSelection.kabupatenKotaId,
       kecamatan: _wilayahSelection.kecamatanName,
       kecamatanId: _wilayahSelection.kecamatanId,
+      alamatDetail: detailText,
       address: effectiveAddress,
       avatar: avatarToSave,
       photoPath: photoPathToSave,
     );
+
+    if (!mounted) return;
+    setState(() {
+      _isSaving = false;
+    });
 
     // Pop kembali ke Halaman Profil dengan nilai true (memicu reload data & snackbar hijau)
     Navigator.of(context).pop(true);
@@ -679,6 +705,15 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             });
                           },
                         ),
+                        const SizedBox(height: 16),
+
+                        _buildTextField(
+                          label: 'Detail Alamat (Opsional)',
+                          controller: _alamatDetailController,
+                          icon: Icons.home_outlined,
+                          hint: 'Contoh: Jl. Melati No. 12 RT 02/RW 04',
+                          isDark: isDark,
+                        ),
                       ],
                     ),
                   ),
@@ -690,7 +725,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     width: double.infinity,
                     height: 50,
                     child: ElevatedButton(
-                      onPressed: _saveProfileAndPop,
+                      onPressed: _isSaving ? null : _saveProfileAndPop,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF246B4D),
                         foregroundColor: Colors.white,
@@ -699,13 +734,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      child: Text(
-                        'Simpan Perubahan',
-                        style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                      child: _isSaving
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.2),
+                            )
+                          : Text(
+                              'Simpan Perubahan',
+                              style: GoogleFonts.poppins(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                     ),
                   ),
                 ],

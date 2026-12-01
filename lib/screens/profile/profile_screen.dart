@@ -117,14 +117,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final phone = _profileData['phone'] ?? widget.user.phone ?? '089334212098';
 
     final provinsi = (_profileData['provinsi'] ?? widget.user.provinsi ?? '').toString().trim();
-    final kabupatenKota = (_profileData['kabupatenKota'] ?? widget.user.kabupatenKota ?? '').toString().trim();
+    final kabupatenKota = (_profileData['kabupatenKota'] ??
+            _profileData['kota'] ??
+            widget.user.kabupatenKota ??
+            '')
+        .toString()
+        .trim();
     final kecamatan = (_profileData['kecamatan'] ?? widget.user.kecamatan ?? '').toString().trim();
+    final alamatDetail = (_profileData['alamatDetail'] ?? widget.user.alamatDetail ?? '').toString().trim();
     final hasStructuredAddress =
         provinsi.isNotEmpty && kabupatenKota.isNotEmpty && kecamatan.isNotEmpty;
 
     final rawAddress = (_profileData['alamat'] ?? _profileData['address'] ?? widget.user.address ?? '').toString().trim();
     final address = hasStructuredAddress
-        ? 'Kec. $kecamatan, $kabupatenKota, $provinsi'
+        ? (alamatDetail.isNotEmpty
+            ? '$alamatDetail, Kec. $kecamatan, $kabupatenKota, $provinsi'
+            : 'Kec. $kecamatan, $kabupatenKota, $provinsi')
         : (rawAddress.isNotEmpty ? rawAddress : 'Alamat belum diisi');
     final joined = _profileData['joined'] ?? widget.user.joinedFormatted;
 
@@ -407,8 +415,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         iconColor: const Color(0xFF16A34A),
                         label: 'Kecamatan',
                         value: kecamatan,
-                        isLast: true,
+                        isLast: alamatDetail.isEmpty,
                       ),
+                      if (alamatDetail.isNotEmpty)
+                        _buildInfoRow(
+                          isDark: isDark,
+                          icon: Icons.home_outlined,
+                          iconBg: isDark ? const Color(0xFF2C2A4A) : const Color(0xFFEDE9FE),
+                          iconColor: const Color(0xFF8B5CF6),
+                          label: 'Detail Alamat',
+                          value: alamatDetail,
+                          isLast: true,
+                        ),
                     ] else ...[
                       _buildInfoRow(
                         isDark: isDark,

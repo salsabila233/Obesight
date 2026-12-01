@@ -174,7 +174,14 @@ class ScreeningHistoryService extends ChangeNotifier {
               .snapshots()
               .listen((snapshot) {
             final items = snapshot.docs.map((doc) {
-              return ScreeningHistoryItem.fromMap(doc.data());
+              final data = Map<String, dynamic>.from(doc.data());
+              if ((data['userId'] ?? '').toString().trim().isEmpty) {
+                data['userId'] = cleanId;
+              }
+              if ((data['id'] ?? '').toString().trim().isEmpty) {
+                data['id'] = doc.id;
+              }
+              return ScreeningHistoryItem.fromMap(data);
             }).toList();
             _historyCache[cleanId] = items;
             _saveToStorage(cleanId, items);
@@ -263,22 +270,59 @@ class ScreeningHistoryService extends ChangeNotifier {
           } catch (_) {}
         }
 
+        final fbUid = FirebaseAuth.instance.currentUser?.uid;
+        final firestoreUid = (fbUid != null &&
+                fbUid.isNotEmpty &&
+                (cleanId.startsWith('user_') ||
+                    cleanId == 'usr_001' ||
+                    cleanId == 'usr_002' ||
+                    cleanId == 'usr_guest'))
+            ? fbUid
+            : cleanId;
+        final syncedItem = newItem.userId == firestoreUid
+            ? newItem
+            : ScreeningHistoryItem(
+                id: newItem.id,
+                userId: firestoreUid,
+                date: newItem.date,
+                bmi: newItem.bmi,
+                risk: newItem.risk,
+                category: newItem.category,
+                skriningData: newItem.skriningData,
+              );
+
         final docRef = FirebaseFirestore.instance
             .collection('users')
-            .doc(cleanId)
+            .doc(firestoreUid)
             .collection('screenings')
-            .doc(newItem.id);
+            .doc(syncedItem.id);
 
-        await docRef.set(newItem.toFirestoreMap());
-        debugPrint('[ScreeningHistoryService] Sukses menyimpan skrining baru ke Firestore: users/$cleanId/screenings/${newItem.id}');
+        await docRef.set(syncedItem.toFirestoreMap());
+        debugPrint('[ScreeningHistoryService] Sukses menyimpan skrining baru ke Firestore: users/$firestoreUid/screenings/${syncedItem.id}');
 
         // Simpan juga salinan redundan ke koleksi top-level 'screenings' untuk sinkronisasi admin lintas perangkat
         try {
           await FirebaseFirestore.instance
               .collection('screenings')
-              .doc(newItem.id)
-              .set(newItem.toFirestoreMap());
+              .doc(syncedItem.id)
+              .set(syncedItem.toFirestoreMap());
         } catch (_) {}
+
+        // Sinkronkan ringkasan BMI terbaru pada dokumen users/{uid}
+        if (fbUid == firestoreUid) {
+          try {
+            await FirebaseFirestore.instance
+                .collection('users')
+                .doc(firestoreUid)
+                .set({
+              'uid': firestoreUid,
+              'bmiScore': bmiVal,
+              'bmiCategory': category,
+              'obesityRisk': risk,
+              'updatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true));
+          } catch (_) {}
+        }
       } catch (firestoreErr) {
         debugPrint('[ScreeningHistoryService] Notice saving screening session to Firestore: $firestoreErr');
       }

@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../models/screening_history_model.dart';
 import '../../models/user_model.dart';
@@ -400,6 +400,15 @@ class AdminUserScreeningDetailScreen extends StatelessWidget {
               subLabelColor: subLabelColor,
               valColor: valColor,
             ),
+            if (user.alamatDetail != null && user.alamatDetail!.trim().isNotEmpty) ...[
+              const SizedBox(height: 3),
+              _buildAdminAddressLine(
+                label: 'Detail Alamat',
+                value: user.alamatDetail!.trim(),
+                subLabelColor: subLabelColor,
+                valColor: valColor,
+              ),
+            ],
           ] else if (fallback != null) ...[
             _buildAdminAddressLine(
               label: 'Alamat',

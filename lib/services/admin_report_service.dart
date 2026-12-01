@@ -1882,9 +1882,10 @@ class AdminReportService {
     if (addr.isNotEmpty) {
       final parts = addr.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
       if (parts.length >= 3) {
-        kec ??= parts[0].replaceAll(RegExp(r'^(Kecamatan|Kec\.)\s*', caseSensitive: false), '').trim();
-        kabKota ??= parts[1].trim();
-        prov ??= parts[2].trim();
+        final len = parts.length;
+        kec ??= parts[len - 3].replaceAll(RegExp(r'^(Kecamatan|Kec\.)\s*', caseSensitive: false), '').trim();
+        kabKota ??= parts[len - 2].trim();
+        prov ??= parts[len - 1].trim();
       } else if (parts.length == 2) {
         kabKota ??= parts[0].trim();
         prov ??= parts[1].trim();
@@ -3300,14 +3301,9 @@ class AdminReportService {
           ? List<ScreeningHistoryItem>.from(_mockScreenings!)
           : getDefaultMockScreenings();
     } else if (isFirebaseAvailable) {
-      if (_cachedUsers != null && _cachedScreenings != null) {
-        users = _cachedUsers!;
-        allScreenings = _cachedScreenings!;
-      } else {
-        await fetchAdminReportData();
-        users = _cachedUsers ?? [];
-        allScreenings = _cachedScreenings ?? [];
-      }
+      await fetchAdminReportData(forceRefresh: true);
+      users = _cachedUsers ?? [];
+      allScreenings = _cachedScreenings ?? [];
     } else {
       users = _cachedUsers ?? getDefaultMockUsers();
       allScreenings = _cachedScreenings ?? getDefaultMockScreenings();
@@ -3451,14 +3447,54 @@ class AdminReportService {
 
     late StreamController<AdminReportData> controller;
     StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? usersSub;
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? groupScreeningsSub;
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? topScreeningsSub;
     final Map<String, StreamSubscription<QuerySnapshot<Map<String, dynamic>>>> screeningsSubs = {};
-    final Map<String, List<ScreeningHistoryItem>> patientScreenings = {};
+    final Map<String, List<ScreeningHistoryItem>> perUserSubScreenings = {};
+    final Map<String, List<ScreeningHistoryItem>> groupScreeningsByUser = {};
+    final Map<String, List<ScreeningHistoryItem>> topScreeningsByUser = {};
     List<UserModel> currentPatients = [];
+
+    ScreeningHistoryItem parseScreeningDoc(
+      QueryDocumentSnapshot<Map<String, dynamic>> doc, {
+      String? fallbackUserId,
+    }) {
+      final data = Map<String, dynamic>.from(doc.data());
+      final existingUid = (data['userId'] ?? data['user_id'] ?? data['uid'] ?? '').toString().trim();
+      final resolvedUid = existingUid.isNotEmpty
+          ? existingUid
+          : (fallbackUserId?.trim().isNotEmpty == true
+              ? fallbackUserId!.trim()
+              : (doc.reference.parent.parent?.id ?? ''));
+      if (resolvedUid.isNotEmpty) {
+        data['userId'] = resolvedUid;
+      }
+      if ((data['id'] ?? '').toString().trim().isEmpty) {
+        data['id'] = doc.id;
+      }
+      return ScreeningHistoryItem.fromMap(data);
+    }
 
     void emitReport() {
       if (controller.isClosed) return;
       try {
-        final allScreenings = patientScreenings.values.expand((list) => list).toList();
+        final activeIds = currentPatients.map((u) => u.id).toSet();
+        final dedupMap = <String, ScreeningHistoryItem>{};
+        void collectFrom(Map<String, List<ScreeningHistoryItem>> source) {
+          for (final entry in source.entries) {
+            if (!activeIds.contains(entry.key)) continue;
+            for (final item in entry.value) {
+              dedupMap.putIfAbsent(item.id, () => item);
+            }
+          }
+        }
+        // Prioritaskan subkoleksi per user, lalu lengkapi dari collectionGroup & top-level
+        collectFrom(perUserSubScreenings);
+        collectFrom(groupScreeningsByUser);
+        collectFrom(topScreeningsByUser);
+
+        final allScreenings = dedupMap.values.toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
         final report = computeReportData(
           users: currentPatients,
           allScreenings: allScreenings,
@@ -3493,12 +3529,12 @@ class AdminReportService {
                 debugPrint('[AdminReportService] Data tidak lengkap: Skrining ${doc.id} tanpa tanggal valid dilewati.');
                 continue;
               }
-              items.add(ScreeningHistoryItem.fromMap(data));
+              items.add(parseScreeningDoc(doc, fallbackUserId: userId));
             } catch (e) {
               debugPrint('[AdminReportService] Data tidak lengkap: Gagal parsing skrining ${doc.id}: $e');
             }
           }
-          patientScreenings[userId] = items;
+          perUserSubScreenings[userId] = items;
           emitReport();
         },
         onError: (err) {
@@ -3511,10 +3547,8 @@ class AdminReportService {
     void unsubscribeFromScreeningsFor(String userId) {
       final sub = screeningsSubs.remove(userId);
       sub?.cancel();
-      patientScreenings.remove(userId);
+      perUserSubScreenings.remove(userId);
     }
-
-    StreamSubscription? groupScreeningsSub;
 
     controller = StreamController<AdminReportData>.broadcast(
       onListen: () {
@@ -3524,29 +3558,65 @@ class AdminReportService {
               .collectionGroup('screenings')
               .snapshots()
               .listen((groupSnap) {
+            final rebuilt = <String, List<ScreeningHistoryItem>>{};
             for (final doc in groupSnap.docs) {
               try {
-                final item = ScreeningHistoryItem.fromMap(doc.data());
+                final item = parseScreeningDoc(doc);
                 if (item.userId.isNotEmpty) {
-                  final list = patientScreenings.putIfAbsent(
+                  final list = rebuilt.putIfAbsent(
                     item.userId,
                     () => <ScreeningHistoryItem>[],
                   );
                   if (!list.any((s) => s.id == item.id)) {
                     list.add(item);
-                    list.sort((a, b) => b.date.compareTo(a.date));
                   }
                 }
               } catch (e) {
                 debugPrint('[AdminReportService] group screening parse notice: $e');
               }
             }
+            groupScreeningsByUser
+              ..clear()
+              ..addAll(rebuilt);
             emitReport();
           }, onError: (err) {
             debugPrint('[AdminReportService] Notice group screening listener: $err');
           });
         } catch (e) {
           debugPrint('[AdminReportService] collectionGroup listener exception: $e');
+        }
+
+        try {
+          topScreeningsSub = FirebaseFirestore.instance
+              .collection('screenings')
+              .snapshots()
+              .listen((topSnap) {
+            final rebuilt = <String, List<ScreeningHistoryItem>>{};
+            for (final doc in topSnap.docs) {
+              try {
+                final item = parseScreeningDoc(doc);
+                if (item.userId.isNotEmpty) {
+                  final list = rebuilt.putIfAbsent(
+                    item.userId,
+                    () => <ScreeningHistoryItem>[],
+                  );
+                  if (!list.any((s) => s.id == item.id)) {
+                    list.add(item);
+                  }
+                }
+              } catch (e) {
+                debugPrint('[AdminReportService] top screening parse notice: $e');
+              }
+            }
+            topScreeningsByUser
+              ..clear()
+              ..addAll(rebuilt);
+            emitReport();
+          }, onError: (err) {
+            debugPrint('[AdminReportService] Notice top screening listener: $err');
+          });
+        } catch (e) {
+          debugPrint('[AdminReportService] top-level screenings listener exception: $e');
         }
 
         usersSub = FirebaseFirestore.instance
@@ -3559,7 +3629,12 @@ class AdminReportService {
 
             for (final doc in userSnap.docs) {
               try {
-                final user = UserModel.fromMap(doc.data(), doc.id);
+                final data = doc.data();
+                if (data['isDeleted'] == true ||
+                    data['status']?.toString().toLowerCase() == 'deleted') {
+                  continue;
+                }
+                final user = UserModel.fromMap(data, doc.id);
                 final nameLower = user.name.toLowerCase();
                 final emailLower = user.email.toLowerCase();
 
@@ -3607,11 +3682,15 @@ class AdminReportService {
         usersSub = null;
         groupScreeningsSub?.cancel();
         groupScreeningsSub = null;
+        topScreeningsSub?.cancel();
+        topScreeningsSub = null;
         for (final sub in screeningsSubs.values) {
           sub.cancel();
         }
         screeningsSubs.clear();
-        patientScreenings.clear();
+        perUserSubScreenings.clear();
+        groupScreeningsByUser.clear();
+        topScreeningsByUser.clear();
       },
     );
 
@@ -3636,88 +3715,117 @@ class AdminReportService {
           ? List<ScreeningHistoryItem>.from(_mockScreenings!)
           : getDefaultMockScreenings();
     } else if (isFirebaseAvailable) {
-      if (_cachedUsers != null && _cachedScreenings != null && !forceRefresh) {
-        users = _cachedUsers!;
-        allScreenings = _cachedScreenings!;
-      } else {
-        final snap = await FirebaseFirestore.instance
-            .collection('users')
-            .get(GetOptions(source: forceRefresh ? Source.server : Source.serverAndCache))
-            .timeout(const Duration(seconds: 10));
+      final fetchSource = forceRefresh ? Source.server : Source.serverAndCache;
+      final snap = await FirebaseFirestore.instance
+          .collection('users')
+          .get(GetOptions(source: fetchSource))
+          .timeout(const Duration(seconds: 10));
 
-        users = snap.docs.map((d) => UserModel.fromMap(d.data(), d.id)).toList();
+      users = snap.docs
+          .where((d) {
+            final data = d.data();
+            return data['isDeleted'] != true &&
+                data['status']?.toString().toLowerCase() != 'deleted';
+          })
+          .map((d) => UserModel.fromMap(d.data(), d.id))
+          .toList();
 
-        final patients = users.where((u) {
-          final nameLower = u.name.toLowerCase();
-          final emailLower = u.email.toLowerCase();
-          if (nameLower.contains('hendra') || emailLower.contains('hendra')) {
-            return false;
-          }
-          if (u.isAdmin ||
-              u.role == UserRole.admin ||
-              emailLower == 'adminobesight@gmail.com' ||
-              emailLower.contains('adminobesight') ||
-              emailLower == 'admin@obesight.com') {
-            return false;
-          }
-          return true;
-        }).toList();
-
-        final screeningFutures = patients.map((u) async {
-          try {
-            final sSnap = await FirebaseFirestore.instance
-                .collection('users')
-                .doc(u.id)
-                .collection('screenings')
-                .get(GetOptions(source: forceRefresh ? Source.server : Source.serverAndCache))
-                .timeout(const Duration(seconds: 10));
-            return sSnap.docs.map((d) => ScreeningHistoryItem.fromMap(d.data())).toList();
-          } catch (e) {
-            debugPrint('[AdminReportService] Gagal memuat skrining untuk user ${u.id}: $e');
-            return <ScreeningHistoryItem>[];
-          }
-        });
-
-        final screeningResults = await Future.wait(screeningFutures);
-        allScreenings = screeningResults.expand((list) => list).toList();
-
-        // Ambil juga skrining via collectionGroup('screenings') untuk menjamin semua skrining lintas perangkat terbaca
-        try {
-          final groupSnap = await FirebaseFirestore.instance
-              .collectionGroup('screenings')
-              .get(GetOptions(source: forceRefresh ? Source.server : Source.serverAndCache))
-              .timeout(const Duration(seconds: 10));
-          for (final doc in groupSnap.docs) {
-            try {
-              final item = ScreeningHistoryItem.fromMap(doc.data());
-              if (!allScreenings.any((s) => s.id == item.id)) {
-                allScreenings.add(item);
-              }
-            } catch (_) {}
-          }
-        } catch (groupErr) {
-          debugPrint('[AdminReportService] Notice collectionGroup in fetchAdminReportData: $groupErr');
+      final patients = users.where((u) {
+        final nameLower = u.name.toLowerCase();
+        final emailLower = u.email.toLowerCase();
+        if (nameLower.contains('hendra') || emailLower.contains('hendra')) {
+          return false;
         }
+        if (u.isAdmin ||
+            u.role == UserRole.admin ||
+            emailLower == 'adminobesight@gmail.com' ||
+            emailLower.contains('adminobesight') ||
+            emailLower == 'admin@obesight.com') {
+          return false;
+        }
+        return true;
+      }).toList();
 
-        // Ambil juga dari top-level 'screenings' untuk ketahanan redundansi
-        try {
-          final topSnap = await FirebaseFirestore.instance
-              .collection('screenings')
-              .get(GetOptions(source: forceRefresh ? Source.server : Source.serverAndCache))
-              .timeout(const Duration(seconds: 6));
-          for (final doc in topSnap.docs) {
-            try {
-              final item = ScreeningHistoryItem.fromMap(doc.data());
-              if (!allScreenings.any((s) => s.id == item.id)) {
-                allScreenings.add(item);
-              }
-            } catch (_) {}
-          }
-        } catch (_) {}
+      final patientIds = patients.map((p) => p.id).toSet();
 
-        _cachedUsers = users;
-        _cachedScreenings = allScreenings;
+      ScreeningHistoryItem parseFetchedScreening(
+        QueryDocumentSnapshot<Map<String, dynamic>> doc, {
+        String? fallbackUserId,
+      }) {
+        final data = Map<String, dynamic>.from(doc.data());
+        final existingUid = (data['userId'] ?? data['user_id'] ?? data['uid'] ?? '').toString().trim();
+        final resolvedUid = existingUid.isNotEmpty
+            ? existingUid
+            : (fallbackUserId?.trim().isNotEmpty == true
+                ? fallbackUserId!.trim()
+                : (doc.reference.parent.parent?.id ?? ''));
+        if (resolvedUid.isNotEmpty) {
+          data['userId'] = resolvedUid;
+        }
+        if ((data['id'] ?? '').toString().trim().isEmpty) {
+          data['id'] = doc.id;
+        }
+        return ScreeningHistoryItem.fromMap(data);
       }
+
+      final screeningFutures = patients.map((u) async {
+        try {
+          final sSnap = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(u.id)
+              .collection('screenings')
+              .get(GetOptions(source: fetchSource))
+              .timeout(const Duration(seconds: 10));
+          return sSnap.docs.map((d) => parseFetchedScreening(d, fallbackUserId: u.id)).toList();
+        } catch (e) {
+          debugPrint('[AdminReportService] Gagal memuat skrining untuk user ${u.id}: $e');
+          return <ScreeningHistoryItem>[];
+        }
+      });
+
+      final screeningResults = await Future.wait(screeningFutures);
+      allScreenings = screeningResults.expand((list) => list).toList();
+
+      // Ambil juga skrining via collectionGroup('screenings') untuk menjamin semua skrining lintas perangkat terbaca
+      try {
+        final groupSnap = await FirebaseFirestore.instance
+            .collectionGroup('screenings')
+            .get(GetOptions(source: fetchSource))
+            .timeout(const Duration(seconds: 10));
+        for (final doc in groupSnap.docs) {
+          try {
+            final item = parseFetchedScreening(doc);
+            if (item.userId.isNotEmpty &&
+                patientIds.contains(item.userId) &&
+                !allScreenings.any((s) => s.id == item.id)) {
+              allScreenings.add(item);
+            }
+          } catch (_) {}
+        }
+      } catch (groupErr) {
+        debugPrint('[AdminReportService] Notice collectionGroup in fetchAdminReportData: $groupErr');
+      }
+
+      // Ambil juga dari top-level 'screenings' untuk ketahanan redundansi
+      try {
+        final topSnap = await FirebaseFirestore.instance
+            .collection('screenings')
+            .get(GetOptions(source: fetchSource))
+            .timeout(const Duration(seconds: 6));
+        for (final doc in topSnap.docs) {
+          try {
+            final item = parseFetchedScreening(doc);
+            if (item.userId.isNotEmpty &&
+                patientIds.contains(item.userId) &&
+                !allScreenings.any((s) => s.id == item.id)) {
+              allScreenings.add(item);
+            }
+          } catch (_) {}
+        }
+      } catch (_) {}
+
+      _cachedUsers = users;
+      _cachedScreenings = allScreenings;
     } else {
       users = getDefaultMockUsers();
       allScreenings = getDefaultMockScreenings();

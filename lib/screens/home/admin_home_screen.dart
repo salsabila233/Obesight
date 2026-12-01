@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../models/article_model.dart';
 import '../../models/user_model.dart';
 import '../../services/admin_report_service.dart';
+import '../../services/admin_user_service.dart';
 import '../../services/article_service.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
@@ -146,8 +147,13 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
     _newPasswordController.addListener(_validatePasswordCriteria);
     _refreshProfile();
     _subscribeToLaporanUpdates();
-    _fetchLaporanData();
+    _fetchLaporanData(forceRefresh: AdminUserService.instance.isFirebaseAvailable);
   }
+
+  Stream<List<UserModel>> get _adminUsersStream =>
+      AdminUserService.instance.isFirebaseAvailable
+          ? AdminUserService.instance.streamUsers(excludeAdmins: true)
+          : _authService.getAllUsersStream(excludeAdmins: true);
 
   void _validatePasswordCriteria() {
     final text = _newPasswordController.text;
@@ -333,7 +339,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
       }
     });
     if (index == 3 || index == 2) {
-      _fetchLaporanData();
+      _fetchLaporanData(forceRefresh: AdminUserService.instance.isFirebaseAvailable);
     }
   }
 
@@ -657,7 +663,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                 // Total Pengguna Card (Emerald Green Card)
                 Expanded(
                   child: StreamBuilder<List<UserModel>>(
-                    stream: _authService.getAllUsersStream(excludeAdmins: true),
+                    stream: _adminUsersStream,
                     builder: (context, snapshot) {
                       final users = snapshot.data ?? [];
                       final patientCount = users
@@ -1422,7 +1428,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
 
               // Dynamic Chart & Summary Streamed from Firestore
               StreamBuilder<List<UserModel>>(
-                stream: _authService.getAllUsersStream(excludeAdmins: true),
+                stream: _adminUsersStream,
                 builder: (context, snapshot) {
                   final rawUsers = snapshot.data ?? [];
                   final users = rawUsers.where((u) {
@@ -1992,7 +1998,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
           const SizedBox(height: 12),
 
           StreamBuilder<List<UserModel>>(
-            stream: _authService.getAllUsersStream(excludeAdmins: true),
+            stream: _adminUsersStream,
             builder: (context, userSnap) {
               return StreamBuilder<List<ArticleModel>>(
                 stream: _articleService.getAllArticlesStream(),
