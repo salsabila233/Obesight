@@ -5,6 +5,8 @@ import 'package:obesight/models/user_model.dart';
 import 'package:obesight/screens/admin/admin_user_list_screen.dart';
 import 'package:obesight/screens/home/admin_home_screen.dart';
 import 'package:obesight/services/admin_user_service.dart';
+import 'package:obesight/services/article_service.dart';
+import 'package:obesight/services/imt_calculator_service.dart';
 import 'package:obesight/theme/app_theme.dart';
 
 void main() {
@@ -176,6 +178,12 @@ void main() {
 
       // Tap 'Hapus'
       await tester.tap(find.text('Hapus'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Success alert must appear with expected text
+      expect(find.text('Akun pengguna berhasil dihapus'), findsOneWidget);
+
       await tester.pumpAndSettle();
 
       // Immediately removed from UI without manual reload
@@ -210,6 +218,76 @@ void main() {
       expect(find.text('Total Pasien'), findsOneWidget);
       // In mock environment with 4 mock users, patient count is 4
       expect(find.text('4 Pasien'), findsOneWidget);
+    });
+
+    testWidgets('5. Deleting article in AdminHomeScreen (Dark Mode) shows "Artikel berhasil dihapus" alert', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.75;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final articleService = ArticleService();
+      final created = await articleService.createArticle(
+        title: 'Artikel Uji Hapus Realtime',
+        category: 'Gizi',
+        content: 'Konten artikel untuk verifikasi notifikasi hapus.',
+        isPublished: true,
+      );
+
+      const adminUser = UserModel(
+        id: 'admin_test_art',
+        name: 'Admin Artikel',
+        username: 'adminartikel',
+        email: 'adminobesight@gmail.com',
+        role: UserRole.admin,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: const AdminHomeScreen(user: adminUser, initialIndex: 2),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Artikel Uji Hapus Realtime'), findsOneWidget);
+
+      final deleteIcons = find.byIcon(Icons.delete_outline_rounded);
+      expect(deleteIcons, findsAtLeastNWidgets(1));
+
+      await tester.tap(deleteIcons.first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hapus Artikel?'), findsOneWidget);
+      await tester.tap(find.text('Hapus'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Artikel berhasil dihapus'), findsOneWidget);
+      await tester.pumpAndSettle();
+
+      expect(articleService.getArticleById(created.id), isNull);
+    });
+
+    test('6. ImtCalculatorService saves and streams IMT records per user', () async {
+      await ImtCalculatorService.saveImtRecordToFirestore(
+        userId: 'usr_imt_test',
+        bmi: 22.4,
+        category: 'Normal',
+        risk: 'Rendah',
+        weight: 60.0,
+        height: 163.5,
+        gender: 'Perempuan',
+        age: 24,
+      );
+
+      final history = await ImtCalculatorService.streamUserImtHistory('usr_imt_test').first;
+      expect(history.isNotEmpty, isTrue);
+      expect(history.first.bmi, 22.4);
+      expect(history.first.category, 'Normal');
     });
   });
 }

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../widgets/app_alert.dart';
@@ -9,6 +11,7 @@ import '../../services/admin_report_service.dart';
 import '../../services/admin_user_service.dart';
 import '../../services/article_service.dart';
 import '../../services/auth_service.dart';
+import '../../services/wilayah_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/curved_header_scaffold.dart';
@@ -115,9 +118,57 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
   // Filter Wilayah untuk Kartu Distribusi Daerah di Halaman Laporan (Bagian D.2)
   String? _cardFilterProvince;
   String? _cardFilterCity;
+  String? _cardFilterDistrict;
 
   // Sub-view Pengaturan Admin
   _AdminSettingsSubView _settingsSubView = _AdminSettingsSubView.main;
+
+  late Stream<List<UserModel>> _totalUsersCardStream;
+  late Stream<List<UserModel>> _chartUsersStream;
+  late Stream<List<UserModel>> _activityUsersStream;
+
+  Stream<List<UserModel>> _createDirectUsersStream() {
+    if (Firebase.apps.isNotEmpty) {
+      return FirebaseFirestore.instance
+          .collection('users')
+          .snapshots()
+          .map(AdminUserService.parseNonAdminSnapshot)
+          .handleError((e) {
+            debugPrint('[AdminHomeScreen] Direct users stream error: $e');
+            return <UserModel>[];
+          });
+    }
+    return _authService.getAllUsersStream(excludeAdmins: true);
+  }
+
+  Future<void> _ensureAdminAuthForStreams() async {
+    if (Firebase.apps.isEmpty) return;
+    final fbUser = FirebaseAuth.instance.currentUser;
+    final email = (fbUser?.email ?? '').trim().toLowerCase();
+    final isKnownAdminEmail =
+        email == 'adminobesight@gmail.com' || email == 'admin@obesight.com';
+    if (fbUser == null || fbUser.isAnonymous || !isKnownAdminEmail) {
+      await _authService.ensureAdminFirebaseSession();
+      if (mounted) {
+        setState(() {
+          _totalUsersCardStream = _createDirectUsersStream();
+          _chartUsersStream = _createDirectUsersStream();
+          _activityUsersStream = _createDirectUsersStream();
+        });
+        _subscribeToLaporanUpdates();
+        _fetchLaporanData(forceRefresh: true);
+      }
+    }
+  }
+
+  Future<void> _retryLaporanWithAdminAuth() async {
+    if (Firebase.apps.isNotEmpty) {
+      await _authService.ensureAdminFirebaseSession();
+    }
+    if (!mounted) return;
+    _subscribeToLaporanUpdates();
+    await _fetchLaporanData(forceRefresh: true);
+  }
 
   // Controllers & State untuk Form Ubah Kata Sandi Admin
   final _oldPasswordController = TextEditingController();
@@ -146,14 +197,14 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
     _laporanEndDate = now;
     _newPasswordController.addListener(_validatePasswordCriteria);
     _refreshProfile();
+    WilayahService.instance.ensureInitialized();
+    _totalUsersCardStream = _createDirectUsersStream();
+    _chartUsersStream = _createDirectUsersStream();
+    _activityUsersStream = _createDirectUsersStream();
+    _ensureAdminAuthForStreams();
     _subscribeToLaporanUpdates();
     _fetchLaporanData(forceRefresh: AdminUserService.instance.isFirebaseAvailable);
   }
-
-  Stream<List<UserModel>> get _adminUsersStream =>
-      AdminUserService.instance.isFirebaseAvailable
-          ? AdminUserService.instance.streamUsers(excludeAdmins: true)
-          : _authService.getAllUsersStream(excludeAdmins: true);
 
   void _validatePasswordCriteria() {
     final text = _newPasswordController.text;
@@ -663,7 +714,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                 // Total Pengguna Card (Emerald Green Card)
                 Expanded(
                   child: StreamBuilder<List<UserModel>>(
-                    stream: _adminUsersStream,
+                    stream: _totalUsersCardStream,
                     builder: (context, snapshot) {
                       final users = snapshot.data ?? [];
                       final patientCount = users
@@ -1428,7 +1479,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
 
               // Dynamic Chart & Summary Streamed from Firestore
               StreamBuilder<List<UserModel>>(
-                stream: _adminUsersStream,
+                stream: _chartUsersStream,
                 builder: (context, snapshot) {
                   final rawUsers = snapshot.data ?? [];
                   final users = rawUsers.where((u) {
@@ -1998,7 +2049,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
           const SizedBox(height: 12),
 
           StreamBuilder<List<UserModel>>(
-            stream: _adminUsersStream,
+            stream: _activityUsersStream,
             builder: (context, userSnap) {
               return StreamBuilder<List<ArticleModel>>(
                 stream: _articleService.getAllArticlesStream(),
@@ -2810,7 +2861,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
       if (mounted) {
         AppAlert.showSuccess(
           context,
-          'Artikel "${article.title}" berhasil dihapus.',
+          'Artikel berhasil dihapus',
         );
       }
     }
@@ -3893,6 +3944,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
 
     final provOptions = ['Semua Provinsi', ...regionOptions.provinces];
     final cityOptions = ['Semua Kota', ...regionOptions.cities];
+    final distOptions = ['Semua Kecamatan', ...regionOptions.districts];
 
     final provValue = (_cardFilterProvince != null && provOptions.contains(_cardFilterProvince))
         ? _cardFilterProvince!
@@ -3900,6 +3952,9 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
     final cityValue = (_cardFilterCity != null && cityOptions.contains(_cardFilterCity))
         ? _cardFilterCity!
         : 'Semua Kota';
+    final distValue = (_cardFilterDistrict != null && distOptions.contains(_cardFilterDistrict))
+        ? _cardFilterDistrict!
+        : 'Semua Kecamatan';
 
     final regionData = AdminReportService.calculateRegionBarsForPeriod(
       users: data.allPatients.isNotEmpty ? data.allPatients : data.filteredUsers,
@@ -3908,6 +3963,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
       endDate: data.endDate ?? _laporanEndDate,
       filterProvince: _cardFilterProvince,
       filterCity: _cardFilterCity,
+      filterDistrict: _cardFilterDistrict,
     );
 
     return Container(
@@ -3967,11 +4023,12 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                       isDark: isDark,
                       value: provValue,
                       items: provOptions,
-                      onChanged: (val) {
+                        onChanged: (val) {
                         final clean = (val == null || val.toLowerCase().contains('semua')) ? null : val;
                         setState(() {
                           _cardFilterProvince = clean;
                           _cardFilterCity = null;
+                          _cardFilterDistrict = null;
                         });
                       },
                     ),
@@ -4000,11 +4057,38 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                         final clean = (val == null || val.toLowerCase().contains('semua')) ? null : val;
                         setState(() {
                           _cardFilterCity = clean;
+                          _cardFilterDistrict = null;
                         });
                       },
                     ),
                   ],
                 ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Filter Kecamatan',
+                style: GoogleFonts.poppins(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                ),
+              ),
+              const SizedBox(height: 4),
+              _buildHomeCompactDropdown(
+                isDark: isDark,
+                value: distValue,
+                items: distOptions,
+                onChanged: (val) {
+                  final clean = (val == null || val.toLowerCase().contains('semua')) ? null : val;
+                  setState(() {
+                    _cardFilterDistrict = clean;
+                  });
+                },
               ),
             ],
           ),
@@ -4356,7 +4440,15 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            _laporanErrorMessage ?? 'Gagal memuat data dari Firestore.',
+            () {
+              final base = _laporanErrorMessage ?? 'Gagal memuat data dari Firestore.';
+              if (Firebase.apps.isEmpty) return base;
+              final fbEmail = FirebaseAuth.instance.currentUser?.email ?? 'Belum login FirebaseAuth';
+              final authErr = _authService.lastAdminAuthError;
+              return authErr != null
+                  ? '$base\n(Auth: $fbEmail | $authErr)'
+                  : '$base\n(Auth: $fbEmail)';
+            }(),
             textAlign: TextAlign.center,
             style: GoogleFonts.poppins(
               fontSize: 12,
@@ -4364,23 +4456,60 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          ElevatedButton.icon(
-            onPressed: _fetchLaporanData,
-            icon: const Icon(Icons.refresh_rounded, size: 16),
-            label: Text(
-              'Coba Lagi',
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              ElevatedButton.icon(
+                onPressed: _retryLaporanWithAdminAuth,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: Text(
+                  'Coba Lagi',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF246B4D),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
               ),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF246B4D),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
+              if (Firebase.apps.isNotEmpty &&
+                  FirebaseAuth.instance.currentUser == null)
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final navigator = Navigator.of(context);
+                    await _authService.logout();
+                    if (!mounted) return;
+                    navigator.pushAndRemoveUntil(
+                      MaterialPageRoute(
+                        builder: (_) => const AdminLoginScreen(),
+                      ),
+                      (route) => false,
+                    );
+                  },
+                  icon: const Icon(Icons.login_rounded, size: 16),
+                  label: Text(
+                    'Login Ulang Admin',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF246B4D),
+                    side: const BorderSide(color: Color(0xFF246B4D)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ],
       ),

@@ -254,6 +254,7 @@ class ArticleService {
   }
 
   bool _isListenerAttached = false;
+  bool _hasReceivedFirestoreArticles = false;
 
   /// Memastikan Firestore listener terpasang saat Firebase siap
   void ensureInitialized() {
@@ -270,6 +271,7 @@ class ArticleService {
       articlesCol.snapshots().listen(
         (snapshot) {
           if (snapshot.docs.isNotEmpty) {
+            _hasReceivedFirestoreArticles = true;
             final parsedList = <ArticleModel>[];
             for (final doc in snapshot.docs) {
               if (_deletedArticleIds.contains(doc.id)) continue;
@@ -301,8 +303,12 @@ class ArticleService {
             parsedList.removeWhere((a) => _deletedArticleIds.contains(a.id));
             _cachedArticles = parsedList;
             _notifyStreams();
+          } else if (_hasReceivedFirestoreArticles) {
+            // Semua artikel memang telah dihapus secara sengaja dari Firestore
+            _cachedArticles = [];
+            _notifyStreams();
           } else {
-            // Jika koleksi articles di Firestore belum ada dokumen sama sekali,
+            // Jika koleksi articles di Firestore belum ada dokumen sama sekali saat startup,
             // lakukan seeding awal jika memungkinkan
             _seedIfEmpty();
             _notifyStreams();

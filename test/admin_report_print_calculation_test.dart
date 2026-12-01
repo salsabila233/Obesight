@@ -891,6 +891,31 @@ void main() {
       expect(addr2.provinsi, 'Jawa Timur');
       expect(addr2.kabupatenKota, 'Kota Malang');
       expect(addr2.kecamatan, 'Lowokwaru');
+
+      // Kota/Kabupaten/Kecamatan yang salah tempat tidak boleh masuk ke provinsi
+      final userCityInProvince = UserModel(
+        id: 'u_city_mistake',
+        name: 'User Mistake',
+        username: 'mistake',
+        email: 'mistake@test.com',
+        role: UserRole.user,
+        provinsi: 'Kota Surabaya',
+        address: 'Kec. Wuluhan, Kabupaten Jember',
+      );
+      final addr3 = AdminReportService.parseUserAddress(userCityInProvince);
+      expect(addr3.kabupatenKota, 'Kota Surabaya');
+      expect(addr3.kecamatan, 'Wuluhan');
+      expect(addr3.provinsi?.toLowerCase().startsWith('kota'), isNot(isTrue));
+      expect(addr3.provinsi?.toLowerCase().startsWith('kabupaten'), isNot(isTrue));
+
+      final regionOpts = AdminReportService.instance.getAvailableRegionOptions(
+        period: ReportPeriod.satuBulan,
+        users: [userStructured, userFreeText, userCityInProvince],
+        allScreenings: const [],
+      );
+      expect(regionOpts.provinces.any((p) => p.toLowerCase().contains('kota ') || p.toLowerCase().contains('kabupaten ')), isFalse);
+      expect(regionOpts.cities, contains('Kota Surabaya'));
+      expect(regionOpts.districts, contains('Wuluhan'));
     });
 
     test('3. normalizeRegionKey membersihkan prefiks kota/kabupaten/kecamatan', () {

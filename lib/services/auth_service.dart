@@ -9,6 +9,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_model.dart';
 import 'email_service.dart';
+import 'imt_calculator_service.dart';
 
 class AuthResponse {
   final bool isSuccess;
@@ -72,6 +73,8 @@ class AuthService {
 
   UserModel? _currentUser;
   UserModel? get currentUser => _currentUser;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _userProfileSubscription;
+  String? _listeningProfileUserId;
 
   /// Stream reaktif perubahan status autentikasi dari Firebase Auth
   Stream<User?> get authStateChanges =>
@@ -491,8 +494,18 @@ class AuthService {
             'photo_path': prefs.getString(_keyActiveUserAvatar) ?? cached['photo_path'] ?? '',
           };
 
+          if (savedRole == UserRole.admin || savedUid == 'adm_001') {
+            await ensureAdminFirebaseSession();
+          }
+          final effectiveSavedUid = (savedRole == UserRole.admin &&
+                  isFirebaseAvailable &&
+                  _firebaseAuth.currentUser != null &&
+                  !_firebaseAuth.currentUser!.isAnonymous)
+              ? _firebaseAuth.currentUser!.uid
+              : savedUid;
+
           _currentUser = UserModel(
-            id: savedUid,
+            id: effectiveSavedUid,
             name: savedName,
             email: savedEmail,
             username: (savedEmail.isNotEmpty ? savedEmail : 'user').split('@').first,
@@ -716,102 +729,153 @@ class AuthService {
         onTimeout: () => throw TimeoutException('Firestore timeout'),
       );
       if (doc.exists && doc.data() != null) {
-        final data = doc.data()!;
-        final parsed = UserModel.fromMap(data, userId);
-        final rawName = (data['name'] as String?)?.trim();
-        final rawEmail = (data['email'] as String?)?.trim();
-        final photoUrl = (data['photoUrl'] ?? data['photoPath'] ?? data['avatar']) as String?;
-        final dob = (data['dob'] as String?)?.trim() ?? '';
-        final rawGender = (data['gender'] as String?)?.trim() ?? '';
-        final phone = (data['phone'] as String?)?.trim() ?? '';
-        final provinsi = parsed.provinsi ?? '';
-        final provinsiId = parsed.provinsiId ?? '';
-        final kabupatenKota = parsed.kabupatenKota ?? '';
-        final kabupatenKotaId = parsed.kabupatenKotaId ?? '';
-        final kecamatan = parsed.kecamatan ?? '';
-        final kecamatanId = parsed.kecamatanId ?? '';
-        final alamatDetail = parsed.alamatDetail ?? '';
-        String address = parsed.address ?? '';
-        if (address.isEmpty && provinsi.isNotEmpty && kabupatenKota.isNotEmpty && kecamatan.isNotEmpty) {
-          final base = 'Kec. $kecamatan, $kabupatenKota, $provinsi';
-          address = alamatDetail.isNotEmpty ? '$alamatDetail, $base' : base;
-        }
-        final roleStr = data['role'] as String? ?? 'user';
-        final isComplete = (data['isBiodataComplete'] == true) ||
-            (dob.isNotEmpty && rawGender.isNotEmpty && phone.isNotEmpty);
-        final gender = rawGender.isNotEmpty ? rawGender : 'Perempuan';
-
-        final existingProfile = getUserProfile(userId);
-        final bool isAdminUser = parsed.isAdmin || (roleStr == 'admin') || (userId == 'adm_001') || (_currentUser?.isAdmin == true);
-        final effectiveName = isAdminUser
-            ? await getAdminLocalName()
-            : ((rawName != null && rawName.isNotEmpty) ? rawName : existingProfile['name']!);
-        final effectivePhone = isAdminUser
-            ? await getAdminLocalPhone()
-            : phone;
-        final email = (rawEmail != null && rawEmail.isNotEmpty) ? rawEmail : existingProfile['email']!;
-        final effectiveAddress = address.isNotEmpty ? address : (existingProfile['alamat'] ?? existingProfile['address'] ?? '');
-        final effectiveProvinsi = provinsi.isNotEmpty ? provinsi : (existingProfile['provinsi'] ?? '');
-        final effectiveProvinsiId = provinsiId.isNotEmpty ? provinsiId : (existingProfile['provinsiId'] ?? '');
-        final effectiveKabupatenKota = kabupatenKota.isNotEmpty ? kabupatenKota : (existingProfile['kabupatenKota'] ?? '');
-        final effectiveKabupatenKotaId = kabupatenKotaId.isNotEmpty ? kabupatenKotaId : (existingProfile['kabupatenKotaId'] ?? '');
-        final effectiveKecamatan = kecamatan.isNotEmpty ? kecamatan : (existingProfile['kecamatan'] ?? '');
-        final effectiveKecamatanId = kecamatanId.isNotEmpty ? kecamatanId : (existingProfile['kecamatanId'] ?? '');
-        final effectiveAlamatDetail = alamatDetail.isNotEmpty ? alamatDetail : (existingProfile['alamatDetail'] ?? '');
-
-        final updatedProfile = {
-          'name': effectiveName,
-          'dob': dob,
-          'gender': gender,
-          'email': email,
-          'phone': effectivePhone,
-          'provinsi': effectiveProvinsi,
-          'provinsiId': effectiveProvinsiId,
-          'kota': effectiveKabupatenKota,
-          'kabupatenKota': effectiveKabupatenKota,
-          'kabupatenKotaId': effectiveKabupatenKotaId,
-          'kecamatan': effectiveKecamatan,
-          'kecamatanId': effectiveKecamatanId,
-          'alamatDetail': effectiveAlamatDetail,
-          'alamat': effectiveAddress,
-          'address': effectiveAddress,
-          'joined': (data['joined'] as String?) ?? existingProfile['joined'] ?? 'Bergabung sejak ${DateTime.now().year}',
-          'avatar': (photoUrl != null && photoUrl.isNotEmpty) ? photoUrl : (existingProfile['avatar'] ?? 'assets/avatar_zahra.png'),
-          'photo_path': photoUrl ?? existingProfile['photo_path'] ?? '',
-        };
-
-        _userProfileCache[userId] = updatedProfile;
-        _biodataStatusCache[userId] = isComplete;
-
-        if (_currentUser != null && _currentUser!.id == userId) {
-          _currentUser = _currentUser!.copyWith(
-            name: effectiveName,
-            email: email,
-            dob: dob,
-            gender: gender,
-            phone: effectivePhone,
-            address: effectiveAddress,
-            provinsi: effectiveProvinsi,
-            provinsiId: effectiveProvinsiId,
-            kabupatenKota: effectiveKabupatenKota,
-            kabupatenKotaId: effectiveKabupatenKotaId,
-            kecamatan: effectiveKecamatan,
-            kecamatanId: effectiveKecamatanId,
-            alamatDetail: effectiveAlamatDetail,
-            avatarUrl: photoUrl,
-            photoPath: photoUrl,
-            role: isAdminUser ? UserRole.admin : UserRole.user,
-            isBiodataComplete: isComplete,
-          );
-          _saveSession(_currentUser!);
-        }
-
-        profileUpdateNotifier.value++;
-        return _currentUser;
+        return await _applyUserDocData(userId, doc.data()!);
       }
     } catch (e) {
       debugPrint('Error fetching latest user profile from Firestore: $e');
     }
+    return _currentUser;
+  }
+
+  /// Memasang listener real-time pada dokumen `users/{uid}` agar perubahan profil / IMT / biodata
+  /// langsung tersinkronisasi lintas perangkat secara otomatis.
+  void startUserProfileListener(String userId) {
+    if (!isFirebaseAvailable || userId.trim().isEmpty || userId == 'usr_guest') return;
+    if (_listeningProfileUserId == userId && _userProfileSubscription != null) return;
+
+    _userProfileSubscription?.cancel();
+    _listeningProfileUserId = userId;
+    try {
+      _userProfileSubscription = _firestore
+          .collection('users')
+          .doc(userId)
+          .snapshots()
+          .listen((doc) {
+        if (doc.exists && doc.data() != null) {
+          unawaited(_applyUserDocData(userId, doc.data()!));
+        }
+      }, onError: (e) {
+        debugPrint('[AuthService] User profile realtime listener notice: $e');
+      });
+    } catch (e) {
+      debugPrint('[AuthService] Error starting user profile listener: $e');
+    }
+  }
+
+  /// Menghentikan listener real-time profil pengguna
+  void stopUserProfileListener() {
+    _userProfileSubscription?.cancel();
+    _userProfileSubscription = null;
+    _listeningProfileUserId = null;
+  }
+
+  Future<UserModel?> _applyUserDocData(String userId, Map<String, dynamic> data) async {
+    final parsed = UserModel.fromMap(data, userId);
+    final rawName = (data['name'] as String?)?.trim();
+    final rawEmail = (data['email'] as String?)?.trim();
+    final photoUrl = (data['photoUrl'] ?? data['photoPath'] ?? data['avatar']) as String?;
+    final dob = (data['dob'] as String?)?.trim() ?? '';
+    final rawGender = (data['gender'] as String?)?.trim() ?? '';
+    final phone = (data['phone'] as String?)?.trim() ?? '';
+    final provinsi = parsed.provinsi ?? '';
+    final provinsiId = parsed.provinsiId ?? '';
+    final kabupatenKota = parsed.kabupatenKota ?? '';
+    final kabupatenKotaId = parsed.kabupatenKotaId ?? '';
+    final kecamatan = parsed.kecamatan ?? '';
+    final kecamatanId = parsed.kecamatanId ?? '';
+    final alamatDetail = parsed.alamatDetail ?? '';
+    String address = parsed.address ?? '';
+    if (address.isEmpty && provinsi.isNotEmpty && kabupatenKota.isNotEmpty && kecamatan.isNotEmpty) {
+      final base = 'Kec. $kecamatan, $kabupatenKota, $provinsi';
+      address = alamatDetail.isNotEmpty ? '$alamatDetail, $base' : base;
+    }
+    final roleStr = (data['role'] as String? ?? 'user').toLowerCase();
+    final isComplete = (data['isBiodataComplete'] == true) ||
+        (dob.isNotEmpty && rawGender.isNotEmpty && phone.isNotEmpty);
+    final gender = rawGender.isNotEmpty ? rawGender : 'Perempuan';
+
+    final existingProfile = getUserProfile(userId);
+    final bool isAdminUser = parsed.isAdmin || (roleStr == 'admin') || (data['isAdmin'] == true) || (userId == 'adm_001') || (_currentUser?.isAdmin == true);
+    final effectiveName = isAdminUser
+        ? await getAdminLocalName()
+        : ((rawName != null && rawName.isNotEmpty) ? rawName : existingProfile['name']!);
+    final effectivePhone = isAdminUser
+        ? await getAdminLocalPhone()
+        : phone;
+    final email = (rawEmail != null && rawEmail.isNotEmpty) ? rawEmail : existingProfile['email']!;
+    final effectiveAddress = address.isNotEmpty ? address : (existingProfile['alamat'] ?? existingProfile['address'] ?? '');
+    final effectiveProvinsi = provinsi.isNotEmpty ? provinsi : (existingProfile['provinsi'] ?? '');
+    final effectiveProvinsiId = provinsiId.isNotEmpty ? provinsiId : (existingProfile['provinsiId'] ?? '');
+    final effectiveKabupatenKota = kabupatenKota.isNotEmpty ? kabupatenKota : (existingProfile['kabupatenKota'] ?? '');
+    final effectiveKabupatenKotaId = kabupatenKotaId.isNotEmpty ? kabupatenKotaId : (existingProfile['kabupatenKotaId'] ?? '');
+    final effectiveKecamatan = kecamatan.isNotEmpty ? kecamatan : (existingProfile['kecamatan'] ?? '');
+    final effectiveKecamatanId = kecamatanId.isNotEmpty ? kecamatanId : (existingProfile['kecamatanId'] ?? '');
+    final effectiveAlamatDetail = alamatDetail.isNotEmpty ? alamatDetail : (existingProfile['alamatDetail'] ?? '');
+
+    final bmiScoreVal = (data['bmiScore'] as num?)?.toDouble();
+    final bmiCatVal = (data['bmiCategory'] as String?)?.trim();
+    final obesityRiskVal = (data['obesityRisk'] as String?)?.trim();
+    if (bmiScoreVal != null) {
+      final bmiCache = Map<String, dynamic>.from(_userBmiCache[userId] ?? {});
+      bmiCache['bmi'] = bmiScoreVal;
+      if (bmiCatVal != null && bmiCatVal.isNotEmpty) bmiCache['category'] = bmiCatVal;
+      if (obesityRiskVal != null && obesityRiskVal.isNotEmpty) bmiCache['risk'] = obesityRiskVal;
+      if (data['weight'] != null) bmiCache['weight'] = (data['weight'] as num).toDouble();
+      if (data['height'] != null) bmiCache['height'] = (data['height'] as num).toDouble();
+      _userBmiCache[userId] = bmiCache;
+    }
+
+    final updatedProfile = {
+      'name': effectiveName,
+      'dob': dob,
+      'gender': gender,
+      'email': email,
+      'phone': effectivePhone,
+      'provinsi': effectiveProvinsi,
+      'provinsiId': effectiveProvinsiId,
+      'kota': effectiveKabupatenKota,
+      'kabupatenKota': effectiveKabupatenKota,
+      'kabupatenKotaId': effectiveKabupatenKotaId,
+      'kecamatan': effectiveKecamatan,
+      'kecamatanId': effectiveKecamatanId,
+      'alamatDetail': effectiveAlamatDetail,
+      'alamat': effectiveAddress,
+      'address': effectiveAddress,
+      'joined': (data['joined'] as String?) ?? existingProfile['joined'] ?? 'Bergabung sejak ${DateTime.now().year}',
+      'avatar': (photoUrl != null && photoUrl.isNotEmpty) ? photoUrl : (existingProfile['avatar'] ?? 'assets/avatar_zahra.png'),
+      'photo_path': photoUrl ?? existingProfile['photo_path'] ?? '',
+    };
+
+    _userProfileCache[userId] = updatedProfile;
+    _biodataStatusCache[userId] = isComplete;
+
+    if (_currentUser != null && _currentUser!.id == userId) {
+      _currentUser = _currentUser!.copyWith(
+        name: effectiveName,
+        email: email,
+        dob: dob,
+        gender: gender,
+        phone: effectivePhone,
+        address: effectiveAddress,
+        provinsi: effectiveProvinsi,
+        provinsiId: effectiveProvinsiId,
+        kabupatenKota: effectiveKabupatenKota,
+        kabupatenKotaId: effectiveKabupatenKotaId,
+        kecamatan: effectiveKecamatan,
+        kecamatanId: effectiveKecamatanId,
+        alamatDetail: effectiveAlamatDetail,
+        avatarUrl: photoUrl,
+        photoPath: photoUrl,
+        bmiScore: bmiScoreVal ?? _currentUser!.bmiScore,
+        bmiCategory: (bmiCatVal != null && bmiCatVal.isNotEmpty) ? bmiCatVal : _currentUser!.bmiCategory,
+        obesityRisk: (obesityRiskVal != null && obesityRiskVal.isNotEmpty) ? obesityRiskVal : _currentUser!.obesityRisk,
+        role: isAdminUser ? UserRole.admin : UserRole.user,
+        isBiodataComplete: isComplete,
+      );
+      _saveSession(_currentUser!);
+    }
+
+    profileUpdateNotifier.value++;
     return _currentUser;
   }
 
@@ -941,14 +1005,24 @@ class AuthService {
     // Persist to Cloud Firestore users/{uid} (same document, no duplicate creation)
     if (isFirebaseAvailable) {
       try {
-        final targetUid = userId.trim().isNotEmpty
+      final targetUid = userId.trim().isNotEmpty
             ? userId.trim()
             : (firebaseCurrentUser?.uid ?? userId);
+        final computedAge = UserModel(
+          id: targetUid,
+          name: updatedMap['name'] ?? '',
+          email: updatedMap['email'] ?? '',
+          username: '',
+          role: UserRole.user,
+          dob: updatedMap['dob'],
+        ).age;
         final firestoreData = <String, dynamic>{
           'uid': targetUid,
           'name': updatedMap['name'],
           'email': updatedMap['email'],
           'dob': updatedMap['dob'],
+          if (computedAge != null && computedAge > 0) 'age': computedAge,
+          if (computedAge != null && computedAge > 0) 'usia': computedAge,
           'gender': updatedMap['gender'],
           'phone': updatedMap['phone'],
           'alamat': updatedMap['alamat'],
@@ -1119,17 +1193,38 @@ class AuthService {
       );
     }
 
-    try {
-      _firestore.collection('users').doc(userId).set({
-        'bmiScore': bmi,
-        'bmiCategory': category,
-        'obesityRisk': risk,
-        'weight': weight,
-        'height': height,
-        'gender': gender,
-        'age': age,
-      }, SetOptions(merge: true));
-    } catch (_) {}
+    String effectiveUid = userId;
+    if (isFirebaseAvailable) {
+      try {
+        final fbUid = _firebaseAuth.currentUser?.uid;
+        if (fbUid != null && fbUid.isNotEmpty) {
+          effectiveUid = fbUid;
+        }
+      } catch (_) {}
+      try {
+        _firestore.collection('users').doc(effectiveUid).set({
+          'bmiScore': bmi,
+          'bmiCategory': category,
+          'obesityRisk': risk,
+          'weight': ?weight,
+          'height': ?height,
+          'gender': ?gender,
+          'age': ?age,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      } catch (_) {}
+    }
+
+    unawaited(ImtCalculatorService.saveImtRecordToFirestore(
+      userId: effectiveUid,
+      bmi: bmi,
+      category: category,
+      risk: risk,
+      weight: weight,
+      height: height,
+      gender: gender,
+      age: age,
+    ));
 
     profileUpdateNotifier.value++;
   }
@@ -1276,6 +1371,7 @@ class AuthService {
             'uid': uid,
             'name': defaultName,
             'email': email,
+            'username': email.contains('@') ? email.split('@').first : defaultName,
             'photoUrl': photoUrl,
             'photoPath': photoUrl,
             'phone': '',
@@ -1292,6 +1388,7 @@ class AuthService {
             'alamat': '',
             'address': '',
             'role': 'user',
+            'isAdmin': false,
             'isBiodataComplete': false,
             'createdAt': FieldValue.serverTimestamp(),
             'lastLoginAt': FieldValue.serverTimestamp(),
@@ -1487,6 +1584,7 @@ class AuthService {
         'uid': uid,
         'name': cleanName,
         'email': cleanEmail,
+        'username': cleanEmail.contains('@') ? cleanEmail.split('@').first : cleanName,
         'photoUrl': '',
         'photoPath': '',
         'phone': '',
@@ -1503,6 +1601,7 @@ class AuthService {
         'alamat': '',
         'address': '',
         'role': 'user',
+        'isAdmin': false,
         'isBiodataComplete': false,
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
@@ -1554,9 +1653,12 @@ class AuthService {
       }
       return AuthResponse.failure(msg);
     } catch (e) {
-      // Gunakan UID Firebase Auth jika akun Auth sudah terbentuk (hindari pembuatan ID duplikat usr_...)
-      final uid = (isFirebaseAvailable ? _firebaseAuth.currentUser?.uid : null) ??
-          'usr_${DateTime.now().millisecondsSinceEpoch}';
+      if (isFirebaseAvailable) {
+        debugPrint('[AuthService] Firebase registration error: $e');
+        return AuthResponse.failure('Gagal mendaftarkan akun ke Firebase: $e');
+      }
+      // Offline fallback (hanya saat Firebase tidak terinisialisasi / unit test): allow local registration
+      final uid = 'usr_${DateTime.now().millisecondsSinceEpoch}';
       _userProfileCache[uid] = {
         'name': cleanName,
         'dob': '',
@@ -1661,6 +1763,8 @@ class AuthService {
         obesityRisk: bmiInfo['risk'] as String,
       );
       _saveSession(_currentUser!);
+      await fetchUserProfile(currentUid);
+      startUserProfileListener(currentUid);
       profileUpdateNotifier.value++;
       return AuthResponse.success(_currentUser);
     }
@@ -1683,6 +1787,8 @@ class AuthService {
         obesityRisk: bmiInfo['risk'] as String,
       );
       _saveSession(_currentUser!);
+      await fetchUserProfile(currentUid);
+      startUserProfileListener(currentUid);
       profileUpdateNotifier.value++;
       return AuthResponse.success(_currentUser);
     }
@@ -1771,7 +1877,14 @@ class AuthService {
           isBiodataComplete: isGated,
         );
 
+        _customPasswords[effectiveEmail] = cleanPass;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('${_keyCustomPasswords}_$effectiveEmail', cleanPass);
+        } catch (_) {}
+
         _saveSession(_currentUser!);
+        startUserProfileListener(uid);
         profileUpdateNotifier.value++;
         return AuthResponse.success(_currentUser);
       }
@@ -1799,12 +1912,87 @@ class AuthService {
     return const AuthResponse.failure('Email atau kata sandi salah');
   }
 
+  String? _lastAdminAuthError;
+  String? get lastAdminAuthError => _lastAdminAuthError;
+
+  /// Memeriksa apakah akun Firebase Auth saat ini memiliki email atau dokumen admin yang valid
+  Future<bool> _isCurrentFirebaseUserAdmin() async {
+    if (!isFirebaseAvailable) return false;
+    final fbUser = _firebaseAuth.currentUser;
+    if (fbUser == null || fbUser.isAnonymous) return false;
+    final email = (fbUser.email ?? '').trim().toLowerCase();
+    if (email == 'adminobesight@gmail.com' || email == 'admin@obesight.com') {
+      return true;
+    }
+    try {
+      final doc = await _firestore.collection('users').doc(fbUser.uid).get().timeout(
+        const Duration(seconds: 4),
+      );
+      final data = doc.data();
+      if (data != null) {
+        final role = (data['role'] ?? '').toString().toLowerCase().trim();
+        return role == 'admin' ||
+            role == 'administrator' ||
+            data['isAdmin'] == true ||
+            data['is_admin'] == true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// Memastikan sesi Firebase Auth Administrator aktif (terutama saat restore sesi lokal)
+  Future<void> ensureAdminFirebaseSession() async {
+    if (!isFirebaseAvailable) return;
+    final fbUser = _firebaseAuth.currentUser;
+    final isAlreadyAdmin = await _isCurrentFirebaseUserAdmin();
+    if (!isAlreadyAdmin) {
+      if (fbUser != null) {
+        try {
+          await _firebaseAuth.signOut();
+        } catch (_) {}
+      }
+      String adminPass = _customPasswords['adminobesight@gmail.com'] ?? 'admin123';
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final savedPass = prefs.getString('${_keyCustomPasswords}_adminobesight@gmail.com');
+        if (savedPass != null && savedPass.isNotEmpty) {
+          adminPass = savedPass;
+        }
+      } catch (_) {}
+      await _ensureFirebaseAdminAuthenticated('adminobesight@gmail.com', adminPass);
+    } else if (fbUser != null) {
+      try {
+        final email = (fbUser.email ?? '').trim().toLowerCase();
+        if (email == 'adminobesight@gmail.com' || email == 'admin@obesight.com') {
+          await _firestore.collection('users').doc(fbUser.uid).set({
+            'uid': fbUser.uid,
+            'role': 'admin',
+            'isAdmin': true,
+            'email': email,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+        }
+      } catch (e) {
+        debugPrint('[AuthService] ensureAdminFirebaseSession sync notice: $e');
+      }
+    }
+  }
+
   /// Memastikan akun administrator terdaftar dan terautentikasi di Firebase Authentication & Cloud Firestore
   /// agar operasi tulis database (seperti artikel, katalog gizi, dll.) tidak ditolak oleh Security Rules.
   Future<void> _ensureFirebaseAdminAuthenticated(String email, String password) async {
     if (!isFirebaseAvailable) return;
+    _lastAdminAuthError = null;
     try {
       final targetEmail = email.contains('@') ? email.trim().toLowerCase() : 'adminobesight@gmail.com';
+      final currentFb = _firebaseAuth.currentUser;
+      if (currentFb != null &&
+          (currentFb.email ?? '').trim().toLowerCase() != targetEmail) {
+        try {
+          await _firebaseAuth.signOut();
+        } catch (_) {}
+      }
+
       UserCredential? cred;
       try {
         cred = await _firebaseAuth.signInWithEmailAndPassword(
@@ -1812,36 +2000,40 @@ class AuthService {
           password: password,
         );
       } on FirebaseAuthException catch (e) {
+        _lastAdminAuthError = '${e.code}: ${e.message ?? ''}';
         if (e.code == 'user-not-found' || e.code == 'invalid-credential') {
           try {
             cred = await _firebaseAuth.createUserWithEmailAndPassword(
               email: targetEmail,
               password: password,
             );
-          } catch (createErr) {
-            debugPrint('[AuthService] Auto-create admin Firebase Auth notice: $createErr');
+            _lastAdminAuthError = null;
+          } on FirebaseAuthException catch (createErr) {
+            _lastAdminAuthError = '${e.code} / create: ${createErr.code}';
+            debugPrint('[AuthService] Auto-create admin Firebase Auth notice: ${createErr.code} - ${createErr.message}');
           }
         } else {
-          debugPrint('[AuthService] Admin Firebase Auth signIn notice: ${e.code}');
+          debugPrint('[AuthService] Admin Firebase Auth signIn notice: ${e.code} - ${e.message}');
         }
       }
 
       final fbUser = cred?.user ?? _firebaseAuth.currentUser;
-      if (fbUser != null) {
+      if (fbUser != null && !fbUser.isAnonymous) {
         await _firestore.collection('users').doc(fbUser.uid).set({
           'uid': fbUser.uid,
           'role': 'admin',
           'isAdmin': true,
-          'email': targetEmail,
+          'email': fbUser.email ?? targetEmail,
           'name': defaultAdminName,
           'isBiodataComplete': true,
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
         debugPrint('[AuthService] Admin verified in Firebase Auth & Firestore (UID: ${fbUser.uid})');
       } else {
-        debugPrint('[AuthService] Peringatan: Admin Firebase Auth tidak terautentikasi untuk $targetEmail.');
+        debugPrint('[AuthService] Peringatan: Admin Firebase Auth tidak terautentikasi untuk $targetEmail ($_lastAdminAuthError).');
       }
     } catch (e) {
+      _lastAdminAuthError = e.toString();
       debugPrint('[AuthService] _ensureFirebaseAdminAuthenticated notice: $e');
     }
   }
@@ -1918,10 +2110,14 @@ class AuthService {
     // 1. Akun Preset Administrator (untuk pengujian & offline fallback)
     if ((cleanEmail == 'adminobesight@gmail.com' || cleanEmail == 'admin@obesight.com' || cleanEmail == 'admin') &&
         (cleanPass == 'admin123')) {
-      await _ensureFirebaseAdminAuthenticated(
-        cleanEmail.contains('@') ? cleanEmail : 'adminobesight@gmail.com',
-        cleanPass,
-      );
+      final targetAdminEmail =
+          cleanEmail.contains('@') ? cleanEmail : 'adminobesight@gmail.com';
+      await _ensureFirebaseAdminAuthenticated(targetAdminEmail, cleanPass);
+      if (isFirebaseAvailable && _firebaseAuth.currentUser == null) {
+        return const AuthResponse.failure(
+          'Kata sandi akun adminobesight@gmail.com di Firebase Authentication berbeda dari "admin123". Silakan masuk menggunakan kata sandi Firebase yang terdaftar atau gunakan Lupa Kata Sandi.',
+        );
+      }
       final bmiInfo = getUserBmi(defaultAdminAccount.id);
       final currentUid = (isFirebaseAvailable ? _firebaseAuth.currentUser?.uid : null) ?? defaultAdminAccount.id;
       final localAdminName = await getAdminLocalName();
@@ -1961,14 +2157,30 @@ class AuthService {
           onTimeout: () => throw TimeoutException('Waktu verifikasi Firestore habis'),
         );
 
+        final isPresetAdminEmail = cleanEmail == 'adminobesight@gmail.com' ||
+            cleanEmail == 'admin@obesight.com';
+
         if (!userDoc.exists || userDoc.data() == null) {
-          await _firebaseAuth.signOut();
-          return const AuthResponse.failure('Akses ditolak: Data pengguna tidak ditemukan di sistem.');
+          if (isPresetAdminEmail) {
+            await _firestore.collection('users').doc(uid).set({
+              'uid': uid,
+              'role': 'admin',
+              'isAdmin': true,
+              'email': cleanEmail,
+              'name': defaultAdminName,
+              'isBiodataComplete': true,
+              'updatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true));
+          } else {
+            await _firebaseAuth.signOut();
+            return const AuthResponse.failure('Akses ditolak: Data pengguna tidak ditemukan di sistem.');
+          }
         }
 
-        final data = userDoc.data()!;
+        final data = userDoc.data() ?? <String, dynamic>{};
         final role = data['role']?.toString().toLowerCase().trim();
-        final isAdminDoc = role == 'admin' ||
+        final isAdminDoc = isPresetAdminEmail ||
+            role == 'admin' ||
             role == 'administrator' ||
             data['isAdmin'] == true ||
             data['is_admin'] == true;
@@ -2010,7 +2222,14 @@ class AuthService {
           isBiodataComplete: true,
         );
 
+        _customPasswords[cleanEmail] = cleanPass;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('${_keyCustomPasswords}_$cleanEmail', cleanPass);
+        } catch (_) {}
+
         _saveSession(_currentUser!);
+        startUserProfileListener(uid);
         profileUpdateNotifier.value++;
         return AuthResponse.success(_currentUser);
       } on FirebaseAuthException catch (e) {
@@ -2669,6 +2888,7 @@ class AuthService {
           isBiodataComplete: isGated,
         );
         _saveSession(_currentUser!);
+        startUserProfileListener(uid);
         profileUpdateNotifier.value++;
         return AuthResponse.success(_currentUser);
       }
@@ -2696,6 +2916,7 @@ class AuthService {
           isBiodataComplete: isGated,
         );
         _saveSession(_currentUser!);
+        startUserProfileListener(uid);
         profileUpdateNotifier.value++;
         return AuthResponse.success(_currentUser);
       }
@@ -2729,6 +2950,7 @@ class AuthService {
   }
 
   Future<void> logout() async {
+    stopUserProfileListener();
     try {
       await _googleSignIn.signOut();
     } catch (_) {}

@@ -90,6 +90,59 @@ class AdminUserService {
         emailLower == 'admin@obesight.com';
   }
 
+  /// Memeriksa apakah dokumen Firestore merupakan akun Administrator
+  static bool isAdminDocument(Map<String, dynamic> data, UserModel user) {
+    final emailLower = user.email.toLowerCase();
+    final rawRole = (data['role'] as String? ?? '').toLowerCase().trim();
+    return user.isAdmin ||
+        user.role == UserRole.admin ||
+        rawRole == 'admin' ||
+        rawRole == 'administrator' ||
+        data['isAdmin'] == true ||
+        data['is_admin'] == true ||
+        emailLower == 'adminobesight@gmail.com' ||
+        emailLower.contains('adminobesight') ||
+        emailLower == 'admin@obesight.com';
+  }
+
+  /// Mengubah QuerySnapshot koleksi `users` menjadi daftar [UserModel] non-admin terurut A-Z.
+  static List<UserModel> parseNonAdminSnapshot(
+    QuerySnapshot<Map<String, dynamic>> snapshot, {
+    bool excludeAdmins = true,
+  }) {
+    final users = <UserModel>[];
+    for (final doc in snapshot.docs) {
+      try {
+        final data = doc.data();
+        if (data['isDeleted'] == true ||
+            data['status']?.toString().toLowerCase() == 'deleted') {
+          continue;
+        }
+        final user = UserModel.fromMap(data, doc.id);
+        final nameLower = user.name.toLowerCase();
+        final emailLower = user.email.toLowerCase();
+
+        // Saring dan amankan akun terkait Dokter Hendra agar tidak tampil ke daftar admin
+        if (nameLower.contains('hendra') || emailLower.contains('hendra')) {
+          instance._scheduleHendraCleanup();
+          continue;
+        }
+
+        if (excludeAdmins && isAdminDocument(data, user)) {
+          continue;
+        }
+
+        users.add(user);
+      } catch (e) {
+        debugPrint('[AdminUserService] Error parsing user doc ${doc.id}: $e');
+      }
+    }
+
+    users.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    instance._cachedUsers = users;
+    return users;
+  }
+
   /// Mendengarkan stream koleksi `users` di Cloud Firestore secara real-time.
   /// Menampilkan semua akun pengguna terdaftar dari Firebase secara otomatis, terurut dari A hingga Z.
   /// Secara default [excludeAdmins] bernilai `true` agar akun admin tidak tercampur di daftar pengguna.
@@ -105,53 +158,11 @@ class AdminUserService {
       return Stream.value(list);
     }
 
-    return _firestore.collection('users').snapshots().map((snapshot) {
-      final users = <UserModel>[];
-      for (final doc in snapshot.docs) {
-        try {
-          final data = doc.data();
-          if (data['isDeleted'] == true ||
-              data['status']?.toString().toLowerCase() == 'deleted') {
-            continue;
-          }
-          final user = UserModel.fromMap(data, doc.id);
-          final nameLower = user.name.toLowerCase();
-          final emailLower = user.email.toLowerCase();
-
-          // Saring dan amankan akun terkait Dokter Hendra agar tidak tampil ke daftar admin
-          if (nameLower.contains('hendra') || emailLower.contains('hendra')) {
-            _scheduleHendraCleanup();
-            continue;
-          }
-
-          // Filter akun admin secara ketat (role admin/Admin, isAdmin true, atau email admin)
-          final rawRole = (data['role'] as String? ?? '').toLowerCase().trim();
-          final isAdminDoc = user.isAdmin ||
-              user.role == UserRole.admin ||
-              rawRole == 'admin' ||
-              rawRole == 'administrator' ||
-              data['isAdmin'] == true ||
-              data['is_admin'] == true ||
-              emailLower == 'adminobesight@gmail.com' ||
-              emailLower.contains('adminobesight') ||
-              emailLower == 'admin@obesight.com';
-
-          if (excludeAdmins && isAdminDoc) {
-            continue;
-          }
-
-          users.add(user);
-        } catch (e) {
-          debugPrint('[AdminUserService] Error parsing user doc ${doc.id}: $e');
-        }
-      }
-
-      // Urutkan akun pengguna dari A hingga Z
-      users.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-
-      _cachedUsers = users;
-      return users;
-    }).handleError((error, stackTrace) {
+    return _firestore
+        .collection('users')
+        .snapshots()
+        .map((snapshot) => parseNonAdminSnapshot(snapshot, excludeAdmins: excludeAdmins))
+        .handleError((error, stackTrace) {
       debugPrint('[AdminUserService] Notice streamUsers error: $error');
       final fallback = _cachedUsers.where((u) => !excludeAdmins || !_isAdminUser(u)).toList();
       return fallback;

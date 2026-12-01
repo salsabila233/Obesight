@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,6 +8,7 @@ import '../../services/admin_user_service.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/admin_capsule_bottom_nav.dart';
 import '../home/admin_home_screen.dart';
+import 'admin_login_screen.dart';
 import 'admin_user_screening_detail_screen.dart';
 import '../../widgets/app_alert.dart';
 
@@ -31,6 +33,41 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
   final _searchController = TextEditingController();
   final Set<String> _locallyDeletedUserIds = {};
   String _searchQuery = '';
+  late Stream<List<UserModel>> _usersStream;
+  bool _hasRetriedAdminAuth = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _usersStream = _createUsersStream();
+    _ensureAdminAuthAndRefreshIfNeeded();
+  }
+
+  Stream<List<UserModel>> _createUsersStream() {
+    if (Firebase.apps.isNotEmpty) {
+      return FirebaseFirestore.instance
+          .collection('users')
+          .snapshots()
+          .map(AdminUserService.parseNonAdminSnapshot);
+    }
+    return _adminUserService.streamUsers(excludeAdmins: true);
+  }
+
+  Future<void> _ensureAdminAuthAndRefreshIfNeeded() async {
+    if (Firebase.apps.isEmpty) return;
+    final fbUser = FirebaseAuth.instance.currentUser;
+    final email = (fbUser?.email ?? '').trim().toLowerCase();
+    final isKnownAdminEmail =
+        email == 'adminobesight@gmail.com' || email == 'admin@obesight.com';
+    if (fbUser == null || fbUser.isAnonymous || !isKnownAdminEmail) {
+      await AuthService().ensureAdminFirebaseSession();
+      if (mounted) {
+        setState(() {
+          _usersStream = _createUsersStream();
+        });
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -202,7 +239,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
         if (success) {
           AppAlert.showSuccess(
             context,
-            'Akun pengguna "$displayName" berhasil dihapus.',
+            'Akun pengguna berhasil dihapus',
           );
         } else {
           // Jika gagal, kembalikan user ke daftar tampilan
@@ -347,7 +384,7 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
             // 2. Daftar Pengguna dari Stream Firestore Realtime
             Expanded(
               child: StreamBuilder<List<UserModel>>(
-                stream: _adminUserService.streamUsers(excludeAdmins: true),
+                stream: _usersStream,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting &&
                       !snapshot.hasData) {
@@ -359,6 +396,17 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                   }
 
                   if (snapshot.hasError) {
+                    if (!_hasRetriedAdminAuth) {
+                      _hasRetriedAdminAuth = true;
+                      WidgetsBinding.instance.addPostFrameCallback((_) async {
+                        await AuthService().ensureAdminFirebaseSession();
+                        if (mounted) {
+                          setState(() {
+                            _usersStream = _createUsersStream();
+                          });
+                        }
+                      });
+                    }
                     return Center(
                       child: Padding(
                         padding: const EdgeInsets.all(24.0),
@@ -381,7 +429,16 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Pastikan koneksi internet aktif dan hak akses admin valid.',
+                              () {
+                                final fbEmail = Firebase.apps.isNotEmpty
+                                    ? (FirebaseAuth.instance.currentUser?.email ?? 'Belum login FirebaseAuth')
+                                    : 'Offline';
+                                final authErr = AuthService().lastAdminAuthError;
+                                final diag = authErr != null
+                                    ? '\nAuth: $fbEmail | $authErr'
+                                    : '\nAuth: $fbEmail';
+                                return 'Pastikan koneksi internet aktif dan hak akses admin valid.\n(${snapshot.error})$diag';
+                              }(),
                               style: GoogleFonts.poppins(
                                 fontSize: 11.5,
                                 color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
@@ -389,24 +446,67 @@ class _AdminUserListScreenState extends State<AdminUserListScreen> {
                               textAlign: TextAlign.center,
                             ),
                             const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                              onPressed: () async {
-                                _adminUserService.invalidateCache(null);
-                                await _adminUserService.fetchUsers();
-                                if (mounted) setState(() {});
-                              },
-                              icon: const Icon(Icons.refresh_rounded, size: 14),
-                              label: Text(
-                                'Muat Ulang',
-                                style: GoogleFonts.poppins(fontSize: 12),
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: sageGreen,
-                                side: const BorderSide(color: sageGreen),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              alignment: WrapAlignment.center,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: () async {
+                                    _adminUserService.invalidateCache(null);
+                                    await AuthService().ensureAdminFirebaseSession();
+                                    await _adminUserService.fetchUsers();
+                                    if (mounted) {
+                                      setState(() {
+                                        _usersStream = _createUsersStream();
+                                      });
+                                    }
+                                  },
+                                  icon: const Icon(Icons.refresh_rounded, size: 14),
+                                  label: Text(
+                                    'Muat Ulang',
+                                    style: GoogleFonts.poppins(fontSize: 12),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: sageGreen,
+                                    side: const BorderSide(color: sageGreen),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                if (Firebase.apps.isNotEmpty &&
+                                    FirebaseAuth.instance.currentUser == null)
+                                  ElevatedButton.icon(
+                                    onPressed: () async {
+                                      final navigator = Navigator.of(context);
+                                      await AuthService().logout();
+                                      if (!mounted) return;
+                                      navigator.pushAndRemoveUntil(
+                                        MaterialPageRoute(
+                                          builder: (_) => const AdminLoginScreen(),
+                                        ),
+                                        (route) => false,
+                                      );
+                                    },
+                                    icon: const Icon(Icons.login_rounded, size: 14),
+                                    label: Text(
+                                      'Login Ulang Admin',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: sageGreen,
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ],
                         ),

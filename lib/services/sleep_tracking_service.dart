@@ -2129,6 +2129,16 @@ class SleepTrackingService extends ChangeNotifier with WidgetsBindingObserver {
           .snapshots()
           .listen((snapshot) {
         bool hasChanges = false;
+        for (final change in snapshot.docChanges) {
+          if (change.type == DocumentChangeType.removed) {
+            final removedId = change.doc.id;
+            final beforeLen = _records.length;
+            _records.removeWhere((r) => r.id == removedId && isMatchingUser(r.userId, uid));
+            if (_records.length != beforeLen) {
+              hasChanges = true;
+            }
+          }
+        }
         for (final doc in snapshot.docs) {
           final rec = SleepRecord.fromMap(doc.data(), doc.id, uid);
           final existingIdx = _records.indexWhere((r) =>

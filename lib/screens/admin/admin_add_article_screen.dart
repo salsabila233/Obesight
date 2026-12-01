@@ -1115,7 +1115,7 @@ class _AdminAddArticleScreenState extends State<AdminAddArticleScreen> {
     if (!mounted) return;
     AppAlert.showSuccess(
       context,
-      'Artikel "${article.title}" berhasil dihapus.',
+      'Artikel berhasil dihapus',
     );
     Navigator.of(context).pop<Map<String, dynamic>>({
       'deleted': true,

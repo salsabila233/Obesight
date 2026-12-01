@@ -5,6 +5,7 @@ import '../models/screening_history_model.dart';
 import '../models/user_model.dart';
 import '../screens/skrining/skrining_models.dart';
 import 'admin_user_service.dart';
+import 'wilayah_service.dart';
 
 /// Jenis kelamin yang dinormalisasi untuk laporan admin
 enum AdminReportGender {
@@ -1867,37 +1868,103 @@ class AdminReportService {
   }
 
   /// Mengekstrak bagian wilayah pengguna (provinsi, kabupaten/kota, kecamatan)
-  static ({String? provinsi, String? kabupatenKota, String? kecamatan}) parseUserAddress(UserModel user) {
-    String? prov = user.provinsi?.trim();
-    String? kabKota = user.kabupatenKota?.trim();
-    String? kec = user.kecamatan?.trim();
+  static bool _isExplicitDistrict(String raw) {
+    return RegExp(r'^(kecamatan|kec\.?)\s+', caseSensitive: false)
+        .hasMatch(raw.trim());
+  }
 
-    if ((prov != null && prov.isNotEmpty) &&
-        (kabKota != null && kabKota.isNotEmpty) &&
-        (kec != null && kec.isNotEmpty)) {
+  static bool _isExplicitCityOrRegency(String raw) {
+    final trimmed = raw.trim();
+    if (RegExp(r'^(kota|kab\.?|kabupaten)\s+', caseSensitive: false)
+        .hasMatch(trimmed)) {
+      return true;
+    }
+    return !WilayahService.instance.isKnownProvinceSync(trimmed) &&
+        WilayahService.instance.isKnownRegencySync(trimmed);
+  }
+
+  static String _stripDistrictPrefix(String raw) {
+    return raw
+        .replaceAll(RegExp(r'^(kecamatan|kec\.?)\s*', caseSensitive: false), '')
+        .trim();
+  }
+
+  static ({String? provinsi, String? kabupatenKota, String? kecamatan}) parseUserAddress(UserModel user) {
+    String? clean(String? v) => (v != null && v.trim().isNotEmpty) ? v.trim() : null;
+
+    String? prov = clean(user.provinsi);
+    String? kabKota = clean(user.kabupatenKota);
+    String? kec = clean(user.kecamatan);
+
+    // Validasi agar nilai pada field `provinsi` tidak berisi kota/kabupaten atau kecamatan
+    if (prov != null) {
+      if (_isExplicitDistrict(prov)) {
+        kec ??= _stripDistrictPrefix(prov);
+        prov = null;
+      } else if (_isExplicitCityOrRegency(prov)) {
+        kabKota ??= prov;
+        prov = WilayahService.instance.findProvinceNameByCitySync(kabKota);
+      }
+    }
+
+    // Validasi agar nilai pada field `kabupatenKota` tidak berisi kecamatan atau provinsi
+    if (kabKota != null) {
+      if (_isExplicitDistrict(kabKota)) {
+        kec ??= _stripDistrictPrefix(kabKota);
+        kabKota = null;
+      } else if (WilayahService.instance.isKnownProvinceSync(kabKota)) {
+        prov ??= kabKota;
+        kabKota = null;
+      }
+    }
+
+    if (kec != null) {
+      kec = _stripDistrictPrefix(kec);
+      if (kec.isEmpty) kec = null;
+    }
+
+    if (prov != null && kabKota != null && kec != null) {
       return (provinsi: prov, kabupatenKota: kabKota, kecamatan: kec);
     }
 
     final addr = user.address?.trim() ?? '';
     if (addr.isNotEmpty) {
       final parts = addr.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
-      if (parts.length >= 3) {
-        final len = parts.length;
-        kec ??= parts[len - 3].replaceAll(RegExp(r'^(Kecamatan|Kec\.)\s*', caseSensitive: false), '').trim();
-        kabKota ??= parts[len - 2].trim();
-        prov ??= parts[len - 1].trim();
-      } else if (parts.length == 2) {
-        kabKota ??= parts[0].trim();
-        prov ??= parts[1].trim();
-      } else if (parts.length == 1) {
-        prov ??= parts[0].trim();
+      if (parts.isNotEmpty) {
+        // Iterasi dari bagian paling akhir (umumnya: detail, kecamatan, kab/kota, provinsi)
+        for (int i = parts.length - 1; i >= 0; i--) {
+          final seg = parts[i];
+          if (_isExplicitDistrict(seg)) {
+            final stripped = _stripDistrictPrefix(seg);
+            if (stripped.isNotEmpty) kec ??= stripped;
+          } else if (WilayahService.instance.isKnownProvinceSync(seg)) {
+            prov ??= seg;
+          } else if (_isExplicitCityOrRegency(seg)) {
+            kabKota ??= seg;
+          } else if (i == parts.length - 1 && parts.length >= 3) {
+            // Pada alamat 3+ bagian berformat Indonesia, bagian terakhir selain kota/kec adalah provinsi
+            prov ??= seg;
+          } else if (parts.length >= 2 && i == parts.length - 2) {
+            kabKota ??= seg;
+          } else if (parts.length >= 3 && i == parts.length - 3) {
+            final stripped = _stripDistrictPrefix(seg);
+            if (stripped.isNotEmpty) kec ??= stripped;
+          } else if (parts.length == 1) {
+            // Alamat tunggal yang tidak dikenal sebagai provinsi tidak boleh masuk filter provinsi
+            kabKota ??= seg;
+          }
+        }
       }
     }
 
+    if (prov == null && kabKota != null) {
+      prov = WilayahService.instance.findProvinceNameByCitySync(kabKota);
+    }
+
     return (
-      provinsi: (prov != null && prov.isNotEmpty) ? prov : null,
-      kabupatenKota: (kabKota != null && kabKota.isNotEmpty) ? kabKota : null,
-      kecamatan: (kec != null && kec.isNotEmpty) ? kec : null,
+      provinsi: clean(prov),
+      kabupatenKota: clean(kabKota),
+      kecamatan: clean(kec),
     );
   }
 
@@ -1938,6 +2005,18 @@ class AdminReportService {
           final m = mNames[parts[1].toLowerCase()];
           if (day != null && m != null && year != null) {
             parsedDob = DateTime(year, m, day);
+          }
+        }
+      }
+
+      if (parsedDob == null) {
+        final slashMatch = RegExp(r'^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$').firstMatch(cleanDob);
+        if (slashMatch != null) {
+          final day = int.tryParse(slashMatch.group(1)!);
+          final month = int.tryParse(slashMatch.group(2)!);
+          final year = int.tryParse(slashMatch.group(3)!);
+          if (day != null && month != null && year != null && month >= 1 && month <= 12) {
+            parsedDob = DateTime(year, month, day);
           }
         }
       }
@@ -2039,18 +2118,18 @@ class AdminReportService {
       String? cKey;
       String? dKey;
 
-      if (pStr != null && pStr.isNotEmpty) {
+      if (pStr != null && pStr.isNotEmpty && !_isExplicitCityOrRegency(pStr) && !_isExplicitDistrict(pStr)) {
         pKey = normalizeRegionKey(pStr);
         provKeyToDisplay.putIfAbsent(pKey, () => pStr);
       }
-      if (cStr != null && cStr.isNotEmpty) {
+      if (cStr != null && cStr.isNotEmpty && !_isExplicitDistrict(cStr) && !WilayahService.instance.isKnownProvinceSync(cStr)) {
         cKey = normalizeRegionKey(cStr);
         cityKeyToDisplay.putIfAbsent(cKey, () => cStr);
         if (pKey != null) {
           cityKeyToProvKey[cKey] = pKey;
         }
       }
-      if (dStr != null && dStr.isNotEmpty) {
+      if (dStr != null && dStr.isNotEmpty && !_isExplicitCityOrRegency(dStr) && !WilayahService.instance.isKnownProvinceSync(dStr)) {
         dKey = normalizeRegionKey(dStr);
         distKeyToDisplay.putIfAbsent(dKey, () => dStr);
         if (cKey != null) {
@@ -4034,6 +4113,7 @@ class AdminReportService {
     DateTime? endDate,
     String? filterProvince,
     String? filterCity,
+    String? filterDistrict,
   }) {
     final bool hasProvinceFilter = filterProvince != null &&
         filterProvince.trim().isNotEmpty &&
@@ -4041,13 +4121,17 @@ class AdminReportService {
     final bool hasCityFilter = filterCity != null &&
         filterCity.trim().isNotEmpty &&
         !filterCity.toLowerCase().contains('semua');
+    final bool hasDistrictFilter = filterDistrict != null &&
+        filterDistrict.trim().isNotEmpty &&
+        !filterDistrict.toLowerCase().contains('semua');
 
-    final String level = hasCityFilter
+    final String level = (hasCityFilter || hasDistrictFilter)
         ? 'kecamatan'
         : (hasProvinceFilter ? 'kota' : 'provinsi');
 
     final targetProvKey = hasProvinceFilter ? normalizeRegionKey(filterProvince) : null;
     final targetCityKey = hasCityFilter ? normalizeRegionKey(filterCity) : null;
+    final targetDistKey = hasDistrictFilter ? normalizeRegionKey(filterDistrict) : null;
 
     final screeningsInPeriod = screenings.where((s) {
       if (startDate != null && endDate != null) {
@@ -4086,6 +4170,11 @@ class AdminReportService {
       }
       if (targetCityKey != null) {
         if (addr.kabupatenKota == null || normalizeRegionKey(addr.kabupatenKota!) != targetCityKey) {
+          continue;
+        }
+      }
+      if (targetDistKey != null) {
+        if (addr.kecamatan == null || normalizeRegionKey(addr.kecamatan!) != targetDistKey) {
           continue;
         }
       }

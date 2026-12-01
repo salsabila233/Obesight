@@ -183,7 +183,7 @@ class _HealthArticleDetailScreenState extends State<HealthArticleDetailScreen> {
     if (!mounted) return;
     AppAlert.showSuccess(
       context,
-      'Artikel "${_article.title}" berhasil dihapus.',
+      'Artikel berhasil dihapus',
     );
     Navigator.of(context).pop({'deleted': true, 'articleId': _article.id});
   }

@@ -1649,7 +1649,7 @@ class AdminUserScreeningDetailScreen extends StatelessWidget {
           if (success) {
             AppAlert.showSuccess(
               context,
-              'Akun pengguna "$displayName" berhasil dihapus.',
+              'Akun pengguna berhasil dihapus',
             );
           } else {
             AppAlert.showError(

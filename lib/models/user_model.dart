@@ -221,24 +221,58 @@ class UserModel {
     if (dob == null || dob!.trim().isEmpty) return null;
     final cleanDob = dob!.trim();
 
-    // 1. Ekstrak 4 digit tahun (contoh "12 Juli 2003" atau "2003-07-12")
+    DateTime? parsed = DateTime.tryParse(cleanDob);
+
+    if (parsed == null) {
+      // Dukung format "12 Juli 2003" atau "12 Jul 2003"
+      final parts = cleanDob.split(RegExp(r'\s+'));
+      if (parts.length >= 3) {
+        final day = int.tryParse(parts[0]);
+        final year = int.tryParse(parts[2]);
+        const mNames = {
+          'januari': 1, 'jan': 1, 'februari': 2, 'feb': 2, 'maret': 3, 'mar': 3,
+          'april': 4, 'apr': 4, 'mei': 5, 'may': 5, 'juni': 6, 'jun': 6,
+          'juli': 7, 'jul': 7, 'agustus': 8, 'ags': 8, 'aug': 8,
+          'september': 9, 'sep': 9, 'oktober': 10, 'okt': 10, 'oct': 10,
+          'november': 11, 'nov': 11, 'desember': 12, 'des': 12, 'dec': 12,
+        };
+        final m = mNames[parts[1].toLowerCase()];
+        if (day != null && m != null && year != null) {
+          parsed = DateTime(year, m, day);
+        }
+      }
+    }
+
+    if (parsed == null) {
+      // Dukung format "12/07/2003" atau "12-07-2003"
+      final slashMatch = RegExp(r'^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$').firstMatch(cleanDob);
+      if (slashMatch != null) {
+        final day = int.tryParse(slashMatch.group(1)!);
+        final month = int.tryParse(slashMatch.group(2)!);
+        final year = int.tryParse(slashMatch.group(3)!);
+        if (day != null && month != null && year != null && month >= 1 && month <= 12) {
+          parsed = DateTime(year, month, day);
+        }
+      }
+    }
+
+    if (parsed != null) {
+      final now = DateTime.now();
+      var calculatedAge = now.year - parsed.year;
+      if (now.month < parsed.month ||
+          (now.month == parsed.month && now.day < parsed.day)) {
+        calculatedAge--;
+      }
+      if (calculatedAge >= 0) return calculatedAge;
+    }
+
+    // Fallback ekstrak 4 digit tahun
     final match = RegExp(r'\b(19\d\d|20\d\d)\b').firstMatch(cleanDob);
     if (match != null) {
       final y = int.tryParse(match.group(1)!);
       if (y != null && y <= DateTime.now().year) {
         return DateTime.now().year - y;
       }
-    }
-
-    final parsed = DateTime.tryParse(cleanDob);
-    if (parsed != null) {
-      var calculatedAge = DateTime.now().year - parsed.year;
-      if (DateTime.now().month < parsed.month ||
-          (DateTime.now().month == parsed.month &&
-              DateTime.now().day < parsed.day)) {
-        calculatedAge--;
-      }
-      return calculatedAge;
     }
     return null;
   }

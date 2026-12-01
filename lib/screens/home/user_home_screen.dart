@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../widgets/app_alert.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -19,6 +19,9 @@ import 'imt_form_screen.dart';
 import '../skrining/skrining_landing_screen.dart';
 import '../../services/screening_history_service.dart';
 import '../../services/progress_tracking_service.dart';
+import '../../services/sleep_tracking_service.dart';
+import '../../services/physical_activity_service.dart';
+import '../../services/nutrition_checklist_service.dart';
 import '../../models/screening_history_model.dart';
 
 class UserHomeScreen extends StatefulWidget {
@@ -75,8 +78,14 @@ class _UserHomeScreenState extends State<UserHomeScreen> {
       }
     });
 
-    // Listen to real-time profile updates across screens
+    // Listen to real-time profile updates across screens & Firestore
     AuthService().profileUpdateNotifier.addListener(_syncUserData);
+    AuthService().startUserProfileListener(widget.user.id);
+    SleepTrackingService.instance.startFirestoreRealtimeListener();
+    PhysicalActivityService.instance
+        .listenToFirestoreSessions(PhysicalActivityService.instance.todayKey);
+    NutritionChecklistService.instance.ensureSynced(widget.user.id);
+    ArticleService().ensureInitialized();
 
     // Ambil data profil terbaru langsung dari Cloud Firestore users/{uid}
     AuthService().fetchUserProfile(widget.user.id).then((freshUser) {

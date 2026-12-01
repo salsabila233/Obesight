@@ -95,6 +95,18 @@ class NutritionChecklistService extends ChangeNotifier {
     }
   }
 
+  /// Memastikan sinkronisasi real-time Firestore aktif untuk UID pengguna saat ini
+  void ensureSynced([String? fallbackUid]) {
+    if (!_isFirebaseAvailable) return;
+    final activeUid = _currentFirebaseUid ??
+        ((fallbackUid != null && fallbackUid.isNotEmpty && fallbackUid != 'usr_guest')
+            ? fallbackUid
+            : null);
+    if (activeUid != null) {
+      _startFirestoreListener(activeUid);
+    }
+  }
+
   Future<void> _loadFromStorage() async {
     try {
       final prefs = await SharedPreferences.getInstance();

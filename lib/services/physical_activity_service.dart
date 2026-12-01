@@ -937,6 +937,27 @@ class PhysicalActivityService extends ChangeNotifier {
           .snapshots()
           .listen((snapshot) {
         final Map<String, Set<String>> newMap = {};
+        final Set<String> removedKeys = {};
+
+        for (final change in snapshot.docChanges) {
+          if (change.type == DocumentChangeType.removed) {
+            final data = change.doc.data();
+            if (data != null) {
+              final jenis = (data['jenisAktivitas'] as String?) ?? '';
+              final idAktivitas = (data['idAktivitas'] as String?);
+              final matchedId = (idAktivitas != null && idAktivitas.isNotEmpty)
+                  ? idAktivitas
+                  : (_findActivityIdByName(jenis) ?? change.doc.id);
+              removedKeys.add(matchedId);
+            }
+          }
+        }
+
+        if (removedKeys.isNotEmpty) {
+          for (final entry in _completedActivitiesByDate.entries) {
+            entry.value.removeAll(removedKeys);
+          }
+        }
 
         for (final doc in snapshot.docs) {
           final data = doc.data();

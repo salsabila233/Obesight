@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../../widgets/app_alert.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../models/user_model.dart';
@@ -33,6 +33,9 @@ class _ProgressScreenState extends State<ProgressScreen> {
     ProgressTrackingService.instance
         .syncWithUserScreening(widget.user.id, widget.user.email);
     PhysicalActivityService.instance.syncAllSessionsFromFirestore();
+    PhysicalActivityService.instance
+        .listenToFirestoreSessions(PhysicalActivityService.instance.todayKey);
+    NutritionChecklistService.instance.ensureSynced(widget.user.id);
 
     // Sinkronisasi riwayat skrining pengguna dari storage/Firestore
     ScreeningHistoryService.instance

@@ -7,6 +7,7 @@ import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/antigravity_floating.dart';
 import '../../widgets/custom_text_field.dart';
+import '../auth/forgot_password_screen.dart';
 import '../home/admin_home_screen.dart';
 
 class AdminLoginScreen extends StatefulWidget {
@@ -471,7 +472,28 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                   onChanged: (_) => _clearAuthError(),
                 ),
 
-                const SizedBox(height: 28),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const ForgotPasswordScreen(),
+                        ),
+                      );
+                    },
+                    child: Text(
+                      'Lupa Kata Sandi?',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: primaryColor,
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 16),
 
                 // Button: Masuk sebagai Admin
                 SizedBox(

@@ -1,7 +1,7 @@
 // ============================================================================
 // SECURITY RULES LENGKAP CLOUD FIRESTORE OBESIGHT
 // Salin seluruh isi file ini dan tempelkan (Paste) ke tab Rules di Firebase Console
-// atau deploy via: firebase deploy --only firestore:rules
+// lalu klik Publish (atau deploy via: firebase deploy --only firestore:rules)
 // ============================================================================
 
 rules_version = '2';
@@ -9,181 +9,179 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // 1. Profil Pengguna & Data Pribadi
-    match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-
-    // Helper: Periksa apakah pengguna memiliki hak akses role 'admin'
+    // Helper: Periksa apakah pengguna memiliki hak akses role 'admin' secara aman
     function isAdmin() {
       return request.auth != null && (
-        request.auth.token.email == 'adminobesight@gmail.com' ||
-        request.auth.token.email == 'admin@obesight.com' ||
-        request.auth.token.role == 'admin' ||
-        request.auth.token.role == 'Admin' ||
-        request.auth.token.role == 'administrator' ||
+        ('email' in request.auth.token &&
+          (request.auth.token.email == 'adminobesight@gmail.com' ||
+           request.auth.token.email == 'admin@obesight.com')) ||
+        ('role' in request.auth.token &&
+          request.auth.token.role in ['admin', 'Admin', 'ADMIN', 'administrator', 'Administrator']) ||
         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Admin' ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ADMIN' ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'administrator' ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Administrator' ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.is_admin == true))
+          (('role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'Admin', 'ADMIN', 'administrator', 'Administrator']) ||
+           ('isAdmin' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true) ||
+           ('is_admin' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.is_admin == true)))
       );
     }
 
     // 1. Profil Pengguna & Sub-Koleksinya
     match /users/{userId} {
-      // Pemilik akun dapat membaca dan memperbarui profilnya sendiri
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      // Pengguna biasa hanya boleh membaca profil miliknya sendiri; Admin boleh membaca semua pengguna
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == userId);
 
       // Pendaftaran akun baru (mencegah eskalasi role oleh pengguna biasa)
-      allow create: if request.auth != null && (
-        (request.auth.uid == userId &&
-          (!request.resource.data.keys().hasAny(['role']) || request.resource.data.role == 'user') &&
-          (!request.resource.data.keys().hasAny(['isAdmin']) || request.resource.data.isAdmin != true)) ||
-        isAdmin()
+      allow create: if isAdmin() || (
+        request.auth != null &&
+        request.auth.uid == userId &&
+        (!('role' in request.resource.data) || request.resource.data.role == 'user') &&
+        (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin != true)
       );
 
       // Update profil:
       // Pengguna biasa HANYA boleh mengubah profilnya sendiri dan DILARANG mengubah field 'role'/'isAdmin'
       // Administrator dapat memperbarui data pengguna
-      allow update: if request.auth != null && (
-        (request.auth.uid == userId &&
-          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'isAdmin', 'is_admin']))) ||
-        isAdmin()
+      allow update: if isAdmin() || (
+        request.auth != null &&
+        request.auth.uid == userId &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'isAdmin', 'is_admin']))
       );
 
       // Penghapusan akun: hanya pemilik atau admin
-      allow delete: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow delete: if isAdmin() || (request.auth != null && request.auth.uid == userId);
 
       // Sub-koleksi Catatan Pelacakan Tidur (Sleep Records)
       match /sleep_records/{recordId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isAdmin() || (request.auth != null && request.auth.uid == userId);
       }
 
       // Progress Makanan & Minuman (Sub-koleksi per Pengguna)
       match /nutrition_progress/{dateKey} {
+        allow read, write: if isAdmin() || (request.auth != null && request.auth.uid == userId);
+      }
+
       // Sub-koleksi Hasil & Riwayat Skrining Obesitas (Screening Sessions)
       match /screenings/{screeningId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isAdmin() || (request.auth != null && request.auth.uid == userId);
       }
     }
 
-<<<<<<< Updated upstream
-    // 2. Koleksi Utama: Progress Makanan & Minuman (Muncul di Panel Kiri Console)
-=======
-    // 2. Koleksi Utama: Progress Nutrisi & Katalog Makanan
->>>>>>> Stashed changes
+    // 2. Collection Group Query untuk subkoleksi 'screenings' (Dashboard & Laporan Admin)
+    match /{path=**}/screenings/{screeningId} {
+      allow read: if isAdmin() || (
+        request.auth != null &&
+        'userId' in resource.data &&
+        resource.data.userId == request.auth.uid
+      );
+      allow write: if isAdmin() || (
+        request.auth != null && (
+          ('userId' in request.resource.data && request.resource.data.userId == request.auth.uid) ||
+          (resource != null && 'userId' in resource.data && resource.data.userId == request.auth.uid)
+        )
+      );
+    }
+
+    // 3. Koleksi Utama: Riwayat Skrining Top-Level
+    match /screenings/{screeningId} {
+      allow read: if isAdmin() || (
+        request.auth != null &&
+        'userId' in resource.data &&
+        resource.data.userId == request.auth.uid
+      );
+      allow write: if isAdmin() || (
+        request.auth != null && (
+          ('userId' in request.resource.data && request.resource.data.userId == request.auth.uid) ||
+          (resource != null && 'userId' in resource.data && resource.data.userId == request.auth.uid)
+        )
+      );
+    }
+
+    // 4. Koleksi Utama: Progress Nutrisi & Katalog Makanan
     match /nutrition_progress/{docId} {
       allow read, write: if request.auth != null;
     }
 
-<<<<<<< Updated upstream
-    // 3. Katalog Menu Master (Hanya Baca)
-=======
->>>>>>> Stashed changes
     match /nutrition_meals/{mealId} {
       allow read: if request.auth != null;
-      allow write: if false;
+      allow write: if isAdmin();
     }
 
-<<<<<<< Updated upstream
-    // 4. Layanan OTP & Email
-    match /otp_verifications/{email} {
-      allow read, write: if true;
-    }
-
-    match /mail/{mailId} {
-      allow create: if true;
-      allow read, update, delete: if false;
-    }
-
-    // 5. Koleksi Artikel Kesehatan (RULES FINAL)
-    match /articles/{articleId} {
-      // Hanya artikel yang sudah berstatus terbit (isPublished == true) yang dapat dibaca aplikasi
-      allow read: if resource.data.isPublished == true;
-      // Penulisan/pengeditan/penghapusan dari client ditolak (hanya diizinkan via Firebase Console oleh admin)
-      allow write: if false;
-    }
-    // Antrean Kirim Email Otomatis (Firebase Trigger Email)
-=======
-    
-    // 3. Progress Aktivitas Fisik dan Riwayat Sesi
+    // 5. Progress Aktivitas Fisik dan Riwayat Sesi
     match /progress_aktivitas_fisik/{namaPengguna} {
-      // Dokumen utama hanya dapat diakses oleh pemiliknya
-      allow read: if request.auth != null
-                  && resource.data.idPengguna == request.auth.uid;
-
-      allow create: if request.auth != null
-                    && request.resource.data.idPengguna == request.auth.uid;
-
-      allow update: if request.auth != null
-                    && resource.data.idPengguna == request.auth.uid
-                    && request.resource.data.idPengguna == request.auth.uid;
-
-      allow delete: if request.auth != null
-                    && resource.data.idPengguna == request.auth.uid;
+      allow read: if isAdmin() || (
+        request.auth != null &&
+        (resource == null || ('idPengguna' in resource.data && resource.data.idPengguna == request.auth.uid))
+      );
+      allow create: if isAdmin() || (
+        request.auth != null &&
+        'idPengguna' in request.resource.data &&
+        request.resource.data.idPengguna == request.auth.uid
+      );
+      allow update: if isAdmin() || (
+        request.auth != null &&
+        (resource == null || ('idPengguna' in resource.data && resource.data.idPengguna == request.auth.uid))
+      );
+      allow delete: if isAdmin() || (
+        request.auth != null &&
+        'idPengguna' in resource.data &&
+        resource.data.idPengguna == request.auth.uid
+      );
 
       // Riwayat sesi olahraga
       match /riwayat_sesi/{sessionId} {
         function pemilikDokumenInduk() {
-          return request.auth != null
-              && get(
-                /databases/$(database)/documents/progress_aktivitas_fisik/$(namaPengguna)
-              ).data.idPengguna == request.auth.uid;
+          return request.auth != null &&
+              exists(/databases/$(database)/documents/progress_aktivitas_fisik/$(namaPengguna)) &&
+              'idPengguna' in get(/databases/$(database)/documents/progress_aktivitas_fisik/$(namaPengguna)).data &&
+              get(/databases/$(database)/documents/progress_aktivitas_fisik/$(namaPengguna)).data.idPengguna == request.auth.uid;
         }
 
-        allow read: if pemilikDokumenInduk()
-                    && resource.data.idPengguna == request.auth.uid;
-
-        allow create: if pemilikDokumenInduk()
-                      && request.resource.data.idPengguna == request.auth.uid;
-
-        allow update: if pemilikDokumenInduk()
-                      && resource.data.idPengguna == request.auth.uid
-                      && request.resource.data.idPengguna == request.auth.uid;
-
-        allow delete: if pemilikDokumenInduk()
-                      && resource.data.idPengguna == request.auth.uid;
+        allow read: if isAdmin() || (pemilikDokumenInduk() && 'idPengguna' in resource.data && resource.data.idPengguna == request.auth.uid);
+        allow create: if isAdmin() || (pemilikDokumenInduk() && 'idPengguna' in request.resource.data && request.resource.data.idPengguna == request.auth.uid);
+        allow update: if isAdmin() || (pemilikDokumenInduk() && 'idPengguna' in resource.data && resource.data.idPengguna == request.auth.uid);
+        allow delete: if isAdmin() || (pemilikDokumenInduk() && 'idPengguna' in resource.data && resource.data.idPengguna == request.auth.uid);
       }
     }
 
-    // 4. Kalkulator IMT
+    // 6. Kalkulator IMT
     match /kalkulator_imt/{calcId} {
-      allow read: if request.auth != null
-                  && resource.data.idPengguna == request.auth.uid;
-
-      allow create: if request.auth != null
-                    && request.resource.data.idPengguna == request.auth.uid;
-
-      allow update: if request.auth != null
-                    && resource.data.idPengguna == request.auth.uid
-                    && request.resource.data.idPengguna == request.auth.uid;
-
-      allow delete: if request.auth != null
-                    && resource.data.idPengguna == request.auth.uid;
+      allow read: if isAdmin() || (
+        request.auth != null &&
+        (resource == null || ('idPengguna' in resource.data && resource.data.idPengguna == request.auth.uid))
+      );
+      allow create: if isAdmin() || (
+        request.auth != null &&
+        'idPengguna' in request.resource.data &&
+        request.resource.data.idPengguna == request.auth.uid
+      );
+      allow update: if isAdmin() || (
+        request.auth != null &&
+        (resource == null || ('idPengguna' in resource.data && resource.data.idPengguna == request.auth.uid))
+      );
+      allow delete: if isAdmin() || (
+        request.auth != null &&
+        'idPengguna' in resource.data &&
+        resource.data.idPengguna == request.auth.uid
+      );
     }
 
-    // 5. Artikel Kesehatan
+    // 7. Artikel Kesehatan (Dapat dibaca semua pengguna & dikelola Admin lintas perangkat)
     match /articles/{articleId} {
-      allow read: if resource.data.isPublished == true;
-      allow write: if false;
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
-    // 6. Antrean Email Otomatis
+    // 8. Antrean Email Otomatis
     match /mail/{mailId} {
       allow create: if request.auth != null;
-      allow read, update, delete: if false;
+      allow read, update, delete: if isAdmin();
     }
 
-    // 7. Verifikasi OTP
-    // Catatan: aturan ini masih mengizinkan akses tanpa autentikasi.
-    // Perlu pengamanan lebih lanjut sebelum digunakan di produksi.
+    // 9. Verifikasi OTP Pendaftaran & Lupa Sandi
     match /otp_verifications/{email} {
       allow read, write: if true;
-    }
-
     }
   }
 }

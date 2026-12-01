@@ -189,6 +189,108 @@ class WilayahService {
     _isLoaded = true;
   }
 
+  /// Daftar kunci nama provinsi resmi Indonesia untuk validasi sinkronisasi wilayah
+  static const Set<String> _knownProvinceKeys = {
+    'aceh',
+    'nanggroe aceh darussalam',
+    'sumatera utara',
+    'sumatera barat',
+    'riau',
+    'jambi',
+    'sumatera selatan',
+    'bengkulu',
+    'lampung',
+    'kepulauan bangka belitung',
+    'bangka belitung',
+    'kepulauan riau',
+    'dki jakarta',
+    'daerah khusus ibukota jakarta',
+    'jawa barat',
+    'jawa tengah',
+    'di yogyakarta',
+    'daerah istimewa yogyakarta',
+    'jawa timur',
+    'banten',
+    'bali',
+    'nusa tenggara barat',
+    'nusa tenggara timur',
+    'kalimantan barat',
+    'kalimantan tengah',
+    'kalimantan selatan',
+    'kalimantan timur',
+    'kalimantan utara',
+    'sulawesi utara',
+    'sulawesi tengah',
+    'sulawesi selatan',
+    'sulawesi tenggara',
+    'gorontalo',
+    'sulawesi barat',
+    'maluku',
+    'maluku utara',
+    'papua barat',
+    'papua',
+    'papua selatan',
+    'papua tengah',
+    'papua pegunungan',
+    'papua barat daya',
+  };
+
+  /// Memeriksa secara sinkron apakah string merupakan nama Provinsi Indonesia yang valid
+  bool isKnownProvinceSync(String raw) {
+    final lower = raw.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    if (lower.isEmpty) return false;
+    if (_knownProvinceKeys.contains(lower)) return true;
+    return _provinces.any((p) => p.name.toLowerCase() == lower);
+  }
+
+  /// Memeriksa secara sinkron apakah string merupakan Kabupaten/Kota yang terdaftar
+  bool isKnownRegencySync(String raw) {
+    final lower = raw.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    if (lower.isEmpty) return false;
+    if (RegExp(r'^(kota|kab\.?|kabupaten)\s+', caseSensitive: false).hasMatch(lower)) {
+      return true;
+    }
+    final stripped = lower
+        .replaceAll(RegExp(r'^(kota|kab\.?|kabupaten)\s+', caseSensitive: false), '')
+        .trim();
+    for (final list in _regenciesByProvince.values) {
+      for (final reg in list) {
+        final rLower = reg.name.toLowerCase();
+        final rStripped = rLower
+            .replaceAll(RegExp(r'^(kota|kab\.?|kabupaten)\s+', caseSensitive: false), '')
+            .trim();
+        if (rLower == lower || (stripped.isNotEmpty && rStripped == stripped)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Mencari nama Provinsi induk dari nama Kabupaten/Kota secara sinkron (jika dataset telah dimuat)
+  String? findProvinceNameByCitySync(String? rawCity) {
+    if (rawCity == null || rawCity.trim().isEmpty) return null;
+    final lower = rawCity.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final stripped = lower
+        .replaceAll(RegExp(r'^(kota|kab\.?|kabupaten)\s+', caseSensitive: false), '')
+        .trim();
+    for (final entry in _regenciesByProvince.entries) {
+      for (final reg in entry.value) {
+        final rLower = reg.name.toLowerCase();
+        final rStripped = rLower
+            .replaceAll(RegExp(r'^(kota|kab\.?|kabupaten)\s+', caseSensitive: false), '')
+            .trim();
+        if (rLower == lower || (stripped.isNotEmpty && rStripped == stripped)) {
+          final provMatches = _provinces.where((p) => p.id == entry.key);
+          if (provMatches.isNotEmpty) {
+            return provMatches.first.name;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   /// Mengambil daftar seluruh provinsi di Indonesia
   Future<List<RegionItem>> getProvinces() async {
     await ensureInitialized();
