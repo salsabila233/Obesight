@@ -74,6 +74,9 @@ class UserModel {
     return null;
   }
 
+  /// True jika NIK terisi valid (16 digit angka).
+  bool get hasValidNik => validateNik(nik) == null;
+
   String get roleDisplayName => isAdmin ? 'Administrator' : 'Pengguna Biasa';
 
   String? get alamat => addressDisplay != 'Alamat belum diisi' ? addressDisplay : null;
@@ -178,13 +181,14 @@ class UserModel {
     ];
   }
 
-  /// True jika status [isBiodataComplete] telah aktif atau ketiga syarat gating (Tanggal Lahir, Jenis Kelamin, Nomor Telepon) telah terisi
+  /// True jika keempat syarat wajib profil (NIK 16 digit, Tanggal Lahir, Jenis Kelamin, Nomor Telepon) telah terisi valid.
+  /// Pengguna lama sebelum penambahan NIK tetap wajib melengkapi NIK saat masuk.
   bool get hasCompletedRequiredProfile {
-    if (isBiodataComplete) return true;
+    final validNik = hasValidNik;
     final validDob = dob != null && dob!.trim().isNotEmpty;
     final validGender = gender != null && gender!.trim().isNotEmpty;
     final validPhone = phone != null && phone!.trim().isNotEmpty;
-    return validDob && validGender && validPhone;
+    return validNik && validDob && validGender && validPhone;
   }
 
   /// Format tanggal bergabung yang rapi
@@ -439,7 +443,7 @@ class UserModel {
             map['noHp'])
         ?.toString()
         .trim();
-    final nik = (map['nik'] ?? '').toString().trim();
+    final nik = (map['nik'] ?? map['NIK'] ?? '').toString().trim();
     final rawAddress = (map['alamat'] ??
             map['address'] ??
             map['userAddress'] ??

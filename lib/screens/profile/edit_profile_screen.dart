@@ -64,11 +64,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _initialNik = (widget.initialProfile['nik'] ?? widget.user.nik).trim();
-    _initialName = widget.initialProfile['name'] ?? widget.user.name;
-    _initialDob = widget.initialProfile['dob'] ?? '';
-    _initialEmail = widget.initialProfile['email'] ?? widget.user.email;
-    _initialPhone = widget.initialProfile['phone'] ?? '';
+    final profNik = (widget.initialProfile['nik'] ?? '').trim();
+    _initialNik = profNik.isNotEmpty ? profNik : widget.user.nik.trim();
+    final profName = (widget.initialProfile['name'] ?? '').trim();
+    _initialName = profName.isNotEmpty ? profName : widget.user.name;
+    final profDob = (widget.initialProfile['dob'] ?? '').trim();
+    _initialDob = profDob.isNotEmpty ? profDob : (widget.user.dob ?? '');
+    final profEmail = (widget.initialProfile['email'] ?? '').trim();
+    _initialEmail = profEmail.isNotEmpty ? profEmail : widget.user.email;
+    final profPhone = (widget.initialProfile['phone'] ?? '').trim();
+    _initialPhone = profPhone.isNotEmpty ? profPhone : (widget.user.phone ?? '');
     _initialProvinsi = widget.initialProfile['provinsi'] ?? widget.user.provinsi ?? '';
     _initialProvinsiId = widget.initialProfile['provinsiId'] ?? widget.user.provinsiId ?? '';
     _initialKabupatenKota = widget.initialProfile['kabupatenKota'] ??
@@ -79,7 +84,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _initialKecamatan = widget.initialProfile['kecamatan'] ?? widget.user.kecamatan ?? '';
     _initialKecamatanId = widget.initialProfile['kecamatanId'] ?? widget.user.kecamatanId ?? '';
     _initialAlamatDetail = widget.initialProfile['alamatDetail'] ?? widget.user.alamatDetail ?? '';
-    _initialGender = widget.initialProfile['gender'] ?? 'Perempuan';
+    final rawInitialGender = (widget.initialProfile['gender'] ?? widget.user.gender ?? '').trim().toLowerCase();
+    _initialGender = (rawInitialGender == 'l' || rawInitialGender == 'laki-laki' || rawInitialGender == 'laki' || rawInitialGender == 'pria' || rawInitialGender == 'male')
+        ? 'Laki-laki'
+        : 'Perempuan';
     _initialPhotoPath = widget.initialProfile['photo_path'] ?? '';
     _initialIsRemoved = widget.initialProfile['avatar'] == 'removed';
 

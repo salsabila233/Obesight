@@ -56,7 +56,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
     if (!isComplete) {
       AppAlert.showWarning(
         context,
-        'Lengkapi data diri terlebih dahulu sebelum melakukan skrining.',
+        'Lengkapi data diri (NIK, Tanggal Lahir, Jenis Kelamin, Nomor Telepon) terlebih dahulu sebelum melakukan skrining.',
       );
       Navigator.of(context).push(
         MaterialPageRoute(

@@ -38,6 +38,12 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   late TextEditingController _alamatDetailController;
 
   WilayahSelection _wilayahSelection = const WilayahSelection();
+  String? _initialProvinsiId;
+  String? _initialProvinsiName;
+  String? _initialKabupatenKotaId;
+  String? _initialKabupatenKotaName;
+  String? _initialKecamatanId;
+  String? _initialKecamatanName;
   String? _selectedGender;
   bool _isLoading = false;
 
@@ -70,6 +76,25 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
         ? profile['alamatDetail']!
         : (widget.user.alamatDetail ?? '');
 
+    _initialProvinsiId = (widget.user.provinsiId?.trim().isNotEmpty == true)
+        ? widget.user.provinsiId!.trim()
+        : profile['provinsiId'];
+    _initialProvinsiName = (widget.user.provinsi?.trim().isNotEmpty == true)
+        ? widget.user.provinsi!.trim()
+        : profile['provinsi'];
+    _initialKabupatenKotaId = (widget.user.kabupatenKotaId?.trim().isNotEmpty == true)
+        ? widget.user.kabupatenKotaId!.trim()
+        : profile['kabupatenKotaId'];
+    _initialKabupatenKotaName = (widget.user.kabupatenKota?.trim().isNotEmpty == true)
+        ? widget.user.kabupatenKota!.trim()
+        : (profile['kabupatenKota']?.isNotEmpty == true ? profile['kabupatenKota'] : profile['kota']);
+    _initialKecamatanId = (widget.user.kecamatanId?.trim().isNotEmpty == true)
+        ? widget.user.kecamatanId!.trim()
+        : profile['kecamatanId'];
+    _initialKecamatanName = (widget.user.kecamatan?.trim().isNotEmpty == true)
+        ? widget.user.kecamatan!.trim()
+        : profile['kecamatan'];
+
     _nikController = TextEditingController(text: initialNik);
     _nameController = TextEditingController(text: initialName);
     _emailController = TextEditingController(text: initialEmail);
@@ -79,9 +104,9 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
 
     // Pilihan Jenis Kelamin harus sama-sama belum terpilih secara default jika belum ditentukan.
     // Jangan otomatis menetapkan jenis kelamin Perempuan jika profil belum memilihnya.
-    final rawGender = (widget.user.gender != null && widget.user.gender!.isNotEmpty)
-        ? widget.user.gender
-        : (profile['gender']?.isNotEmpty == true ? profile['gender'] : null);
+    final rawGender = (widget.user.gender != null && widget.user.gender!.trim().isNotEmpty)
+        ? widget.user.normalizedGender
+        : (profile['gender']?.trim().isNotEmpty == true ? profile['gender']!.trim() : null);
     if (rawGender != null && (rawGender == 'Perempuan' || rawGender == 'Laki-laki')) {
       _selectedGender = rawGender;
     } else {
@@ -372,7 +397,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Mohon lengkapi Tanggal Lahir, Jenis Kelamin, dan Nomor Telepon agar sistem kami dapat menghitung risiko obesitas secara akurat.',
+                              'Mohon lengkapi NIK (16 digit), Tanggal Lahir, Jenis Kelamin, Nomor Telepon, dan Alamat agar profil dan perhitungan risiko obesitas Anda tersimpan secara akurat.',
                               style: GoogleFonts.poppins(
                                 fontSize: 12,
                                 color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF2D5A45),
@@ -611,12 +636,12 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
 
                       // Field 6: Sistem Dropdown Wilayah (Provinsi, Kab/Kota, Kecamatan)
                       WilayahDropdownSection(
-                        initialProvinsiId: widget.user.provinsiId,
-                        initialProvinsiName: widget.user.provinsi,
-                        initialKabupatenKotaId: widget.user.kabupatenKotaId,
-                        initialKabupatenKotaName: widget.user.kabupatenKota,
-                        initialKecamatanId: widget.user.kecamatanId,
-                        initialKecamatanName: widget.user.kecamatan,
+                        initialProvinsiId: _initialProvinsiId,
+                        initialProvinsiName: _initialProvinsiName,
+                        initialKabupatenKotaId: _initialKabupatenKotaId,
+                        initialKabupatenKotaName: _initialKabupatenKotaName,
+                        initialKecamatanId: _initialKecamatanId,
+                        initialKecamatanName: _initialKecamatanName,
                         isDark: isDark,
                         isRequired: true,
                         onChanged: (sel) {

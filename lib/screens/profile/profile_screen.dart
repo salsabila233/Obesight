@@ -110,13 +110,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     // Sinkronisasi nama, email, dan tanggal bergabung dari data akun
-    final rawNik = (_profileData['nik'] ?? widget.user.nik).trim();
+    final profileNik = (_profileData['nik'] ?? '').trim();
+    final rawNik = profileNik.isNotEmpty ? profileNik : widget.user.nik.trim();
     final nik = rawNik.isNotEmpty ? rawNik : 'NIK belum diisi';
-    final name = _profileData['name'] ?? widget.user.name;
-    final email = _profileData['email'] ?? widget.user.email;
-    final dob = _profileData['dob'] ?? widget.user.dob ?? '12 Juli 2003';
-    final gender = _profileData['gender'] ?? widget.user.gender ?? 'Perempuan';
-    final phone = _profileData['phone'] ?? widget.user.phone ?? '089334212098';
+    final name = (_profileData['name']?.trim().isNotEmpty == true)
+        ? _profileData['name']!
+        : widget.user.name;
+    final email = (_profileData['email']?.trim().isNotEmpty == true)
+        ? _profileData['email']!
+        : widget.user.email;
+    final dob = (_profileData['dob']?.trim().isNotEmpty == true)
+        ? _profileData['dob']!
+        : (widget.user.dob?.trim().isNotEmpty == true ? widget.user.dob! : 'Belum diisi');
+    final rawProfileGender = (_profileData['gender']?.trim().isNotEmpty == true)
+        ? _profileData['gender']!
+        : widget.user.normalizedGender;
+    final gender = rawProfileGender.trim().isNotEmpty ? rawProfileGender : 'Belum diisi';
+    final phone = (_profileData['phone']?.trim().isNotEmpty == true)
+        ? _profileData['phone']!
+        : (widget.user.phone?.trim().isNotEmpty == true ? widget.user.phone! : 'Belum diisi');
 
     final provinsi = (_profileData['provinsi'] ?? widget.user.provinsi ?? '').toString().trim();
     final kabupatenKota = (_profileData['kabupatenKota'] ??

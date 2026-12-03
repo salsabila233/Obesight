@@ -24,8 +24,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
   }
 
-  group('1. UserModel & Gating Opsi A untuk NIK', () {
-    test('UserModel fromMap/toMap/copyWith handles nik and legacy docs without nik', () {
+  group('1. UserModel & Gating Wajib NIK untuk Pengguna Baru & Lama', () {
+    test('UserModel fromMap/toMap/copyWith handles nik and requires nik for legacy docs without nik', () {
       final legacyUser = UserModel.fromMap({
         'name': 'Pengguna Lama',
         'email': 'lama@example.com',
@@ -37,14 +37,18 @@ void main() {
       }, 'legacy_01');
 
       expect(legacyUser.nik, '');
-      expect(legacyUser.hasCompletedRequiredProfile, isTrue);
+      expect(legacyUser.hasValidNik, isFalse);
+      expect(legacyUser.hasCompletedRequiredProfile, isFalse);
 
       final updated = legacyUser.copyWith(nik: '3515123456789012');
       expect(updated.nik, '3515123456789012');
+      expect(updated.hasValidNik, isTrue);
+      expect(updated.hasCompletedRequiredProfile, isTrue);
       expect(updated.toMap()['nik'], '3515123456789012');
 
       final parsedNew = UserModel.fromMap(updated.toMap(), 'legacy_01');
       expect(parsedNew.nik, '3515123456789012');
+      expect(parsedNew.hasCompletedRequiredProfile, isTrue);
     });
 
     test('UserModel.validateNik requires exact 16 digits', () {
@@ -54,7 +58,7 @@ void main() {
       expect(UserModel.validateNik('3515123456789012'), isNull);
     });
 
-    test('AuthService gating (Opsi A) does not block legacy user without NIK', () async {
+    test('AuthService gating requires valid 16-digit NIK even for legacy user', () async {
       final auth = AuthService();
       await auth.updateUserProfile(
         userId: 'legacy_gate_01',
@@ -63,6 +67,14 @@ void main() {
         gender: 'Perempuan',
         phone: '081234567890',
         nik: '',
+      );
+
+      expect(auth.isProfileComplete('legacy_gate_01'), isFalse);
+      expect(await auth.checkProfileGating('legacy_gate_01'), isFalse);
+
+      await auth.updateUserProfile(
+        userId: 'legacy_gate_01',
+        nik: '3515123456789012',
       );
 
       expect(auth.isProfileComplete('legacy_gate_01'), isTrue);

@@ -57,7 +57,7 @@ class _UserHomeScreenState extends State<UserHomeScreen> {
     _currentUserName = (initialProfile['name'] != null && initialProfile['name']!.trim().isNotEmpty && initialProfile['name'] != 'Pengguna ObeSight')
         ? initialProfile['name']!
         : widget.user.name;
-    _isBiodataComplete = widget.user.isBiodataComplete || AuthService().isBiodataCompleted(widget.user.id);
+    _isBiodataComplete = widget.user.hasCompletedRequiredProfile || AuthService().isBiodataCompleted(widget.user.id);
     
     final bmiInfo = AuthService().getUserBmi(widget.user.id);
     _currentBmi = (bmiInfo['bmi'] as num?)?.toDouble() ?? widget.user.bmiScore;
@@ -184,7 +184,7 @@ class _UserHomeScreenState extends State<UserHomeScreen> {
       if (!mounted) return;
       AppAlert.showWarning(
         context,
-        'Lengkapi data diri (Tanggal Lahir, Jenis Kelamin, Nomor Telepon) terlebih dahulu sebelum mengakses skrining.',
+        'Lengkapi data diri (NIK, Tanggal Lahir, Jenis Kelamin, Nomor Telepon) terlebih dahulu sebelum mengakses skrining.',
       );
       // Redirect otomatis ke Halaman "Lengkapi Profil"
       await Navigator.of(context).push(
@@ -852,7 +852,7 @@ class _UserHomeScreenState extends State<UserHomeScreen> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Lengkapi biodata kamu dulu agar hasil skrining lebih akurat dan sesuai dengan kondisi kamu.',
+                  'Lengkapi NIK dan biodata kamu dulu agar hasil skrining lebih akurat dan sesuai dengan kondisi kamu.',
                   style: GoogleFonts.poppins(
                     fontSize: 12,
                     fontWeight: FontWeight.w400,

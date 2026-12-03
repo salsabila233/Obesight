@@ -40,7 +40,7 @@ class _SkriningLandingScreenState extends State<SkriningLandingScreen> {
     if (!isComplete) {
       AppAlert.showWarning(
         context,
-        'Lengkapi data diri (Tanggal Lahir, Jenis Kelamin, Nomor Telepon) terlebih dahulu sebelum memulai skrining.',
+        'Lengkapi data diri (NIK, Tanggal Lahir, Jenis Kelamin, Nomor Telepon) terlebih dahulu sebelum memulai skrining.',
       );
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(

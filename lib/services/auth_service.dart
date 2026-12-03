@@ -249,7 +249,6 @@ class AuthService {
           String? localGender;
           String? localPhone;
           String? localNik;
-          bool? localIsGated;
           String? localRole;
           String? localAvatar;
           double? localBmi;
@@ -265,7 +264,6 @@ class AuthService {
               localGender = prefs.getString(_keyActiveUserGender);
               localPhone = prefs.getString(_keyActiveUserPhone);
               localNik = prefs.getString(_keyActiveUserNik);
-              localIsGated = prefs.getBool(_keyActiveUserIsBiodataComplete);
               localRole = prefs.getString(_keyActiveUserRole);
               localAvatar = prefs.getString(_keyActiveUserAvatar);
               localBmi = prefs.getDouble(_keyActiveUserBmiScore);
@@ -311,12 +309,18 @@ class AuthService {
               final dob = (data['dob'] as String?)?.trim() ?? localDob ?? '';
               final rawGender = (data['gender'] as String?)?.trim() ?? localGender ?? '';
               final phone = (data['phone'] as String?)?.trim() ?? localPhone ?? '';
-              final nik = data.containsKey('nik') ? parsed.nik : (localNik?.trim() ?? '');
+              final nik = parsed.nik.isNotEmpty
+                  ? parsed.nik
+                  : (data.containsKey('nik') ? '' : (localNik?.trim() ?? ''));
               final roleStr = (data['role'] as String?) ?? localRole ?? 'user';
               final isAdminAccount = parsed.isAdmin || roleStr.toLowerCase().trim() == 'admin' || uid == 'adm_001';
-              final isGated = (data['isBiodataComplete'] == true) ||
-                  (localIsGated == true) ||
-                  (dob.isNotEmpty && rawGender.isNotEmpty && phone.isNotEmpty);
+              final isGated = isAdminAccount ||
+                  _hasRequiredFields(
+                    nik: nik,
+                    dob: dob,
+                    gender: rawGender,
+                    phone: phone,
+                  );
               final gender = rawGender.isNotEmpty ? rawGender : 'Perempuan';
 
               // Khusus admin, ambil nama & telepon dari SharedPreferences lokal perangkat
@@ -417,23 +421,30 @@ class AuthService {
 
           // Fallback lokal jika Firestore offline namun firebaseUser masih login
           final cached = _userProfileCache[uid];
-          final isGated = (localIsGated == true) ||
-              (_biodataStatusCache[uid] == true) ||
-              ((localDob?.isNotEmpty ?? false) && (localGender?.isNotEmpty ?? false) && (localPhone?.isNotEmpty ?? false)) ||
-              isBiodataCompleted(uid);
           final bmiInfo = getUserBmi(uid);
 
           final effectiveLocalRole = localRole == 'admin' ? UserRole.admin : UserRole.user;
-          final effectiveLocalName = (effectiveLocalRole == UserRole.admin || uid == 'adm_001')
+          final isAdminLocal = effectiveLocalRole == UserRole.admin || uid == 'adm_001';
+          final effectiveLocalName = isAdminLocal
               ? await getAdminLocalName()
               : (localName ?? (cached != null ? cached['name'] : null) ?? firebaseUser.displayName ?? 'Pengguna ObeSight');
-          final effectiveLocalPhone = (effectiveLocalRole == UserRole.admin || uid == 'adm_001')
+          final effectiveLocalPhone = isAdminLocal
               ? await getAdminLocalPhone()
               : (localPhone ?? (cached != null ? cached['phone'] : null) ?? '');
           final email = localEmail ?? (cached != null ? cached['email'] : null) ?? firebaseUser.email ?? '';
           final dob = localDob ?? (cached != null ? cached['dob'] : null) ?? '';
-          final gender = localGender ?? (cached != null ? cached['gender'] : null) ?? 'Perempuan';
-          final nik = localNik ?? (cached != null ? cached['nik'] : null) ?? '';
+          final rawLocalGender = localGender ?? (cached != null ? cached['gender'] : null) ?? '';
+          final gender = rawLocalGender.isNotEmpty ? rawLocalGender : 'Perempuan';
+          final nik = (localNik != null && localNik.trim().isNotEmpty)
+              ? localNik.trim()
+              : (cached != null ? (cached['nik'] ?? '') : '');
+          final isGated = isAdminLocal ||
+              _hasRequiredFields(
+                nik: nik,
+                dob: dob,
+                gender: rawLocalGender,
+                phone: effectiveLocalPhone,
+              );
           final photoUrl = localAvatar ?? (cached != null ? cached['avatar'] : null) ?? firebaseUser.photoURL;
 
           _userProfileCache[uid] = {
@@ -479,26 +490,34 @@ class AuthService {
         if (savedUid != null && savedUid.isNotEmpty) {
           // Cari di daftar akun preset atau cache lokal
           final cached = getUserProfile(savedUid);
-          final isGated = prefs.getBool(_keyActiveUserIsBiodataComplete) ?? isBiodataCompleted(savedUid);
           final bmiInfo = getUserBmi(savedUid);
           final savedRole = prefs.getString(_keyActiveUserRole) == 'admin' || savedUid == 'adm_001'
               ? UserRole.admin
               : UserRole.user;
-          final savedName = (savedRole == UserRole.admin || savedUid == 'adm_001')
+          final isAdminSaved = savedRole == UserRole.admin || savedUid == 'adm_001';
+          final savedName = isAdminSaved
               ? await getAdminLocalName()
               : (prefs.getString(_keyActiveUserName) ?? cached['name'] ?? 'User');
           final savedEmail = prefs.getString(_keyActiveUserEmail) ?? cached['email'] ?? '';
           final savedDob = prefs.getString(_keyActiveUserDob) ?? cached['dob'] ?? '';
-          final savedGender = prefs.getString(_keyActiveUserGender) ?? cached['gender'] ?? 'Perempuan';
-          final savedPhone = (savedRole == UserRole.admin || savedUid == 'adm_001')
+          final savedGender = prefs.getString(_keyActiveUserGender) ?? cached['gender'] ?? '';
+          final savedPhone = isAdminSaved
               ? await getAdminLocalPhone()
               : (prefs.getString(_keyActiveUserPhone) ?? cached['phone'] ?? '');
           final savedNik = prefs.getString(_keyActiveUserNik) ?? cached['nik'] ?? '';
+          final isGated = isAdminSaved ||
+              _hasRequiredFields(
+                nik: savedNik,
+                dob: savedDob,
+                gender: savedGender,
+                phone: savedPhone,
+              );
+          final effectiveSavedGender = savedGender.isNotEmpty ? savedGender : 'Perempuan';
 
           _userProfileCache[savedUid] = {
             'name': savedName,
             'dob': savedDob,
-            'gender': savedGender,
+            'gender': effectiveSavedGender,
             'email': savedEmail,
             'phone': savedPhone,
             'nik': savedNik,
@@ -506,6 +525,7 @@ class AuthService {
             'avatar': prefs.getString(_keyActiveUserAvatar) ?? cached['avatar'] ?? 'assets/avatar_zahra.png',
             'photo_path': prefs.getString(_keyActiveUserAvatar) ?? cached['photo_path'] ?? '',
           };
+          _biodataStatusCache[savedUid] = isGated;
 
           if (savedRole == UserRole.admin || savedUid == 'adm_001') {
             await ensureAdminFirebaseSession();
@@ -790,9 +810,9 @@ class AuthService {
     final rawName = (data['name'] as String?)?.trim();
     final rawEmail = (data['email'] as String?)?.trim();
     final photoUrl = (data['photoUrl'] ?? data['photoPath'] ?? data['avatar']) as String?;
-    final dob = (data['dob'] as String?)?.trim() ?? '';
-    final rawGender = (data['gender'] as String?)?.trim() ?? '';
-    final phone = (data['phone'] as String?)?.trim() ?? '';
+    final dob = (parsed.dob ?? '').trim();
+    final rawGender = (parsed.gender ?? '').trim();
+    final phone = (parsed.phone ?? '').trim();
     final nik = parsed.nik;
     final provinsi = parsed.provinsi ?? '';
     final provinsiId = parsed.provinsiId ?? '';
@@ -807,8 +827,6 @@ class AuthService {
       address = alamatDetail.isNotEmpty ? '$alamatDetail, $base' : base;
     }
     final roleStr = (data['role'] as String? ?? 'user').toLowerCase();
-    final isComplete = (data['isBiodataComplete'] == true) ||
-        (dob.isNotEmpty && rawGender.isNotEmpty && phone.isNotEmpty);
     final gender = rawGender.isNotEmpty ? rawGender : 'Perempuan';
 
     final existingProfile = getUserProfile(userId);
@@ -820,6 +838,13 @@ class AuthService {
         ? await getAdminLocalPhone()
         : phone;
     final effectiveNik = data.containsKey('nik') ? nik : (existingProfile['nik'] ?? '');
+    final isComplete = isAdminUser ||
+        _hasRequiredFields(
+          nik: effectiveNik,
+          dob: dob,
+          gender: rawGender,
+          phone: phone,
+        );
     final email = (rawEmail != null && rawEmail.isNotEmpty) ? rawEmail : existingProfile['email']!;
     final effectiveAddress = address.isNotEmpty ? address : (existingProfile['alamat'] ?? existingProfile['address'] ?? '');
     final effectiveProvinsi = provinsi.isNotEmpty ? provinsi : (existingProfile['provinsi'] ?? '');
@@ -995,10 +1020,13 @@ class AuthService {
     };
     _userProfileCache[userId] = updatedMap;
 
-    // Check gating status: dob, gender, phone must all be non-empty
-    final isGatedComplete = (updatedMap['dob']?.isNotEmpty ?? false) &&
-        (updatedMap['gender']?.isNotEmpty ?? false) &&
-        (updatedMap['phone']?.isNotEmpty ?? false);
+    // Check gating status: nik (16 digit), dob, gender, phone must all be valid & non-empty
+    final isGatedComplete = _hasRequiredFields(
+      nik: updatedMap['nik'],
+      dob: updatedMap['dob'],
+      gender: updatedMap['gender'],
+      phone: updatedMap['phone'],
+    );
 
     _biodataStatusCache[userId] = isGatedComplete;
 
@@ -1048,7 +1076,7 @@ class AuthService {
           if (computedAge != null && computedAge > 0) 'usia': computedAge,
           'gender': updatedMap['gender'],
           'phone': updatedMap['phone'],
-          'nik': updatedMap['nik'],
+          if (nik != null || (updatedMap['nik']?.isNotEmpty ?? false)) 'nik': updatedMap['nik'],
           'alamat': updatedMap['alamat'],
           'address': updatedMap['address'],
           'provinsi': effectiveProvinsi,
@@ -1090,41 +1118,51 @@ class AuthService {
     profileUpdateNotifier.value++;
   }
 
-  /// System gating check: verifies if dob, gender, and phone are complete in Firestore/cache
+  /// Memeriksa apakah keempat data wajib profil (NIK 16 digit, Tanggal Lahir, Jenis Kelamin, Nomor Telepon) lengkap.
+  bool _hasRequiredFields({
+    required String? nik,
+    required String? dob,
+    required String? gender,
+    required String? phone,
+  }) {
+    final validNik = UserModel.validateNik(nik) == null;
+    final validDob = dob != null && dob.trim().isNotEmpty;
+    final validGender = gender != null && gender.trim().isNotEmpty;
+    final validPhone = phone != null && phone.trim().isNotEmpty;
+    return validNik && validDob && validGender && validPhone;
+  }
+
+  /// System gating check: verifies if nik, dob, gender, and phone are complete in Firestore/cache
   Future<bool> checkProfileGating(String userId) async {
     // 1. First check local memory for fast response
     final local = getUserProfile(userId);
-    final localHasDob = local['dob'] != null && local['dob']!.trim().isNotEmpty;
-    final localHasGender = local['gender'] != null && local['gender']!.trim().isNotEmpty;
-    final localHasPhone = local['phone'] != null && local['phone']!.trim().isNotEmpty;
-
-    if (localHasDob && localHasGender && localHasPhone) {
+    if (_hasRequiredFields(
+      nik: local['nik'],
+      dob: local['dob'],
+      gender: local['gender'],
+      phone: local['phone'],
+    )) {
       return true;
     }
 
     // 2. Cross-verify with Firestore users/{uid}
     try {
-      final doc = await _firestore.collection('users').doc(userId).get();
-      if (doc.exists && doc.data() != null) {
-        final data = doc.data()!;
-        final dob = (data['dob'] as String?)?.trim() ?? '';
-        final gender = (data['gender'] as String?)?.trim() ?? '';
-        final phone = (data['phone'] as String?)?.trim() ?? '';
-
-        final isComplete = dob.isNotEmpty && gender.isNotEmpty && phone.isNotEmpty;
-        if (isComplete) {
-          _biodataStatusCache[userId] = true;
-          // Synchronize local cache
-          updateUserProfile(
-            userId: userId,
-            dob: dob,
-            gender: gender,
-            phone: phone,
-            name: data['name'] as String?,
-            email: data['email'] as String?,
-            photoPath: (data['photoPath'] ?? data['photoUrl']) as String?,
+      if (isFirebaseAvailable) {
+        final doc = await _firestore.collection('users').doc(userId).get();
+        if (doc.exists && doc.data() != null) {
+          final data = doc.data()!;
+          final parsed = UserModel.fromMap(data, userId);
+          final isComplete = _hasRequiredFields(
+            nik: parsed.nik,
+            dob: parsed.dob,
+            gender: parsed.gender,
+            phone: parsed.phone,
           );
-          return true;
+          if (isComplete) {
+            _biodataStatusCache[userId] = true;
+            await _applyUserDocData(userId, data);
+            return true;
+          }
         }
       }
     } catch (e) {
@@ -1136,10 +1174,12 @@ class AuthService {
 
   bool isProfileComplete(String userId) {
     final profile = getUserProfile(userId);
-    final hasDob = (profile['dob']?.trim().isNotEmpty ?? false);
-    final hasGender = (profile['gender']?.trim().isNotEmpty ?? false);
-    final hasPhone = (profile['phone']?.trim().isNotEmpty ?? false);
-    return hasDob && hasGender && hasPhone;
+    return _hasRequiredFields(
+      nik: profile['nik'],
+      dob: profile['dob'],
+      gender: profile['gender'],
+      phone: profile['phone'],
+    );
   }
 
   final Map<String, Map<String, dynamic>> _userBmiCache = {
@@ -1369,7 +1409,7 @@ class AuthService {
 
       bool isProfileCompleted = false;
       String dob = '';
-      String gender = 'Perempuan';
+      String gender = '';
       String phone = '';
       String nik = '';
       String name = defaultName;
@@ -1428,9 +1468,9 @@ class AuthService {
           if (firestoreName != null && firestoreName.isNotEmpty) {
             name = firestoreName; // Prioritaskan nama terbaru dari dokumen Firestore users/{uid}!
           }
-          dob = (data['dob'] as String?)?.trim() ?? '';
-          gender = (data['gender'] as String?)?.trim() ?? 'Perempuan';
-          phone = (data['phone'] as String?)?.trim() ?? '';
+          dob = (parsed.dob ?? '').trim();
+          gender = (parsed.gender ?? '').trim();
+          phone = (parsed.phone ?? '').trim();
           nik = parsed.nik;
           provinsi = parsed.provinsi ?? '';
           provinsiId = parsed.provinsiId ?? '';
@@ -1440,8 +1480,13 @@ class AuthService {
           kecamatanId = parsed.kecamatanId ?? '';
           alamatDetail = parsed.alamatDetail ?? '';
           resolvedAddr = parsed.address ?? '';
-          isProfileCompleted = (data['isBiodataComplete'] == true) ||
-              (dob.isNotEmpty && gender.isNotEmpty && phone.isNotEmpty);
+          isProfileCompleted = parsed.isAdmin ||
+              _hasRequiredFields(
+                nik: nik,
+                dob: dob,
+                gender: gender,
+                phone: phone,
+              );
 
           // Update timestamp login tanpa menimpa nama profil kustom pengguna di Firestore
           await userDocRef.set({
@@ -1464,7 +1509,7 @@ class AuthService {
             name = cachedName;
           }
           dob = cached['dob'] ?? '';
-          gender = cached['gender'] ?? 'Perempuan';
+          gender = cached['gender'] ?? '';
           phone = cached['phone'] ?? '';
           nik = cached['nik'] ?? '';
           provinsi = cached['provinsi'] ?? '';
@@ -1475,8 +1520,12 @@ class AuthService {
           kecamatanId = cached['kecamatanId'] ?? '';
           alamatDetail = cached['alamatDetail'] ?? '';
           resolvedAddr = cached['alamat'] ?? cached['address'] ?? '';
-          isProfileCompleted = (_biodataStatusCache[uid] == true) ||
-              (dob.isNotEmpty && gender.isNotEmpty && phone.isNotEmpty);
+          isProfileCompleted = _hasRequiredFields(
+            nik: nik,
+            dob: dob,
+            gender: gender,
+            phone: phone,
+          );
         }
       }
 
@@ -1863,9 +1912,14 @@ class AuthService {
         final kecamatanId = parsed.kecamatanId ?? '';
         final alamatDetail = parsed.alamatDetail ?? '';
         final resolvedAddr = parsed.address ?? '';
-        final isGated = (data['isBiodataComplete'] == true) ||
-            (dob.isNotEmpty && rawGender.isNotEmpty && phone.isNotEmpty);
-        final gender = rawGender.isNotEmpty ? rawGender : 'Perempuan';
+        final isGated = parsed.isAdmin ||
+            _hasRequiredFields(
+              nik: nik,
+              dob: dob,
+              gender: rawGender,
+              phone: phone,
+            );
+        final gender = rawGender.isNotEmpty ? rawGender : '';
 
         _userProfileCache[uid] = {
           'name': name,
@@ -2414,14 +2468,13 @@ class AuthService {
 
   /// Login mock Google account (untuk demo picker)
   Future<AuthResponse> loginWithGoogleAccount(UserModel account) async {
-    if (!_biodataStatusCache.containsKey(account.id)) {
-      _biodataStatusCache[account.id] = account.isBiodataComplete;
-    }
+    final accountComplete = account.isAdmin || account.hasCompletedRequiredProfile;
+    _biodataStatusCache[account.id] = accountComplete;
     if (!_userProfileCache.containsKey(account.id)) {
       _userProfileCache[account.id] = {
         'name': account.name,
         'dob': account.dob ?? '',
-        'gender': account.gender ?? 'Perempuan',
+        'gender': account.gender ?? '',
         'email': account.email,
         'phone': account.phone ?? '',
         'nik': account.nik,
@@ -2443,11 +2496,11 @@ class AuthService {
         'dob': account.dob ?? '',
         'gender': account.gender ?? '',
         'role': account.isAdmin ? 'admin' : 'user',
-        'isBiodataComplete': account.isBiodataComplete,
+        'isBiodataComplete': accountComplete,
       }, SetOptions(merge: true));
     } catch (_) {}
 
-    final isComplete = isBiodataCompleted(account.id);
+    final isComplete = account.isAdmin || isBiodataCompleted(account.id);
     final bmiInfo = getUserBmi(account.id);
     _currentUser = account.copyWith(
       isBiodataComplete: isComplete,
@@ -2871,9 +2924,14 @@ class AuthService {
         final rawGender = (data['gender'] as String?)?.trim() ?? '';
         final phone = (data['phone'] as String?) ?? '';
         final nik = parsed.nik;
-        final isGated = (data['isBiodataComplete'] == true) ||
-            (dob.isNotEmpty && rawGender.isNotEmpty && phone.isNotEmpty);
-        final gender = rawGender.isNotEmpty ? rawGender : 'Perempuan';
+        final isGated = parsed.isAdmin ||
+            _hasRequiredFields(
+              nik: nik,
+              dob: dob,
+              gender: rawGender,
+              phone: phone,
+            );
+        final gender = rawGender.isNotEmpty ? rawGender : '';
         final provinsi = parsed.provinsi ?? '';
         final provinsiId = parsed.provinsiId ?? '';
         final kabupatenKota = parsed.kabupatenKota ?? '';
