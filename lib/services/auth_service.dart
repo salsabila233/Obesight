@@ -95,6 +95,7 @@ class AuthService {
   static const String _keyActiveUserDob = 'obesight_active_user_dob';
   static const String _keyActiveUserGender = 'obesight_active_user_gender';
   static const String _keyActiveUserPhone = 'obesight_active_user_phone';
+  static const String _keyActiveUserNik = 'obesight_active_user_nik';
   static const String _keyActiveUserIsBiodataComplete = 'obesight_active_user_is_biodata_complete';
   static const String _keyActiveUserRole = 'obesight_active_user_role';
   static const String _keyActiveUserAvatar = 'obesight_active_user_avatar';
@@ -120,6 +121,7 @@ class AuthService {
       prefs.setString(_keyActiveUserDob, user.dob ?? '');
       prefs.setString(_keyActiveUserGender, user.gender ?? '');
       prefs.setString(_keyActiveUserPhone, user.phone ?? '');
+      prefs.setString(_keyActiveUserNik, user.nik);
       prefs.setBool(_keyActiveUserIsBiodataComplete, user.isBiodataComplete);
       prefs.setString(_keyActiveUserRole, user.isAdmin ? 'admin' : 'user');
       if (user.avatarUrl != null && user.avatarUrl!.isNotEmpty) {
@@ -141,6 +143,7 @@ class AuthService {
       prefs.remove(_keyActiveUserDob);
       prefs.remove(_keyActiveUserGender);
       prefs.remove(_keyActiveUserPhone);
+      prefs.remove(_keyActiveUserNik);
       prefs.remove(_keyActiveUserIsBiodataComplete);
       prefs.remove(_keyActiveUserRole);
       prefs.remove(_keyActiveUserAvatar);
@@ -245,6 +248,7 @@ class AuthService {
           String? localDob;
           String? localGender;
           String? localPhone;
+          String? localNik;
           bool? localIsGated;
           String? localRole;
           String? localAvatar;
@@ -260,6 +264,7 @@ class AuthService {
               localDob = prefs.getString(_keyActiveUserDob);
               localGender = prefs.getString(_keyActiveUserGender);
               localPhone = prefs.getString(_keyActiveUserPhone);
+              localNik = prefs.getString(_keyActiveUserNik);
               localIsGated = prefs.getBool(_keyActiveUserIsBiodataComplete);
               localRole = prefs.getString(_keyActiveUserRole);
               localAvatar = prefs.getString(_keyActiveUserAvatar);
@@ -306,6 +311,7 @@ class AuthService {
               final dob = (data['dob'] as String?)?.trim() ?? localDob ?? '';
               final rawGender = (data['gender'] as String?)?.trim() ?? localGender ?? '';
               final phone = (data['phone'] as String?)?.trim() ?? localPhone ?? '';
+              final nik = data.containsKey('nik') ? parsed.nik : (localNik?.trim() ?? '');
               final roleStr = (data['role'] as String?) ?? localRole ?? 'user';
               final isAdminAccount = parsed.isAdmin || roleStr.toLowerCase().trim() == 'admin' || uid == 'adm_001';
               final isGated = (data['isBiodataComplete'] == true) ||
@@ -341,6 +347,7 @@ class AuthService {
                 'gender': gender,
                 'email': email,
                 'phone': effectivePhone,
+                'nik': nik,
                 'provinsi': provinsi,
                 'provinsiId': provinsiId,
                 'kota': kabupatenKota,
@@ -377,6 +384,7 @@ class AuthService {
                 dob: dob,
                 gender: gender,
                 phone: effectivePhone,
+                nik: nik,
                 address: resolvedAddr.isNotEmpty ? resolvedAddr : null,
                 provinsi: provinsi.isNotEmpty ? provinsi : null,
                 provinsiId: provinsiId.isNotEmpty ? provinsiId : null,
@@ -425,6 +433,7 @@ class AuthService {
           final email = localEmail ?? (cached != null ? cached['email'] : null) ?? firebaseUser.email ?? '';
           final dob = localDob ?? (cached != null ? cached['dob'] : null) ?? '';
           final gender = localGender ?? (cached != null ? cached['gender'] : null) ?? 'Perempuan';
+          final nik = localNik ?? (cached != null ? cached['nik'] : null) ?? '';
           final photoUrl = localAvatar ?? (cached != null ? cached['avatar'] : null) ?? firebaseUser.photoURL;
 
           _userProfileCache[uid] = {
@@ -433,6 +442,7 @@ class AuthService {
             'gender': gender,
             'email': email,
             'phone': effectiveLocalPhone,
+            'nik': nik,
             'joined': cached?['joined'] ?? 'Bergabung sejak ${DateTime.now().year}',
             'avatar': photoUrl ?? 'assets/avatar_zahra.png',
             'photo_path': photoUrl ?? '',
@@ -449,6 +459,7 @@ class AuthService {
             dob: dob,
             gender: gender,
             phone: effectiveLocalPhone,
+            nik: nik,
             isBiodataComplete: isGated,
             bmiScore: localBmi ?? (bmiInfo['bmi'] as num?)?.toDouble() ?? 22.8,
             bmiCategory: localCategory ?? (bmiInfo['category'] as String?) ?? 'Normal',
@@ -482,6 +493,7 @@ class AuthService {
           final savedPhone = (savedRole == UserRole.admin || savedUid == 'adm_001')
               ? await getAdminLocalPhone()
               : (prefs.getString(_keyActiveUserPhone) ?? cached['phone'] ?? '');
+          final savedNik = prefs.getString(_keyActiveUserNik) ?? cached['nik'] ?? '';
 
           _userProfileCache[savedUid] = {
             'name': savedName,
@@ -489,6 +501,7 @@ class AuthService {
             'gender': savedGender,
             'email': savedEmail,
             'phone': savedPhone,
+            'nik': savedNik,
             'joined': cached['joined'] ?? 'Bergabung sejak Juni 2026',
             'avatar': prefs.getString(_keyActiveUserAvatar) ?? cached['avatar'] ?? 'assets/avatar_zahra.png',
             'photo_path': prefs.getString(_keyActiveUserAvatar) ?? cached['photo_path'] ?? '',
@@ -515,6 +528,7 @@ class AuthService {
             dob: savedDob,
             gender: savedGender,
             phone: savedPhone,
+            nik: savedNik,
             isBiodataComplete: isGated,
             bmiScore: prefs.getDouble(_keyActiveUserBmiScore) ?? (bmiInfo['bmi'] as num?)?.toDouble() ?? 22.8,
             bmiCategory: prefs.getString(_keyActiveUserBmiCategory) ?? (bmiInfo['category'] as String?) ?? 'Normal',
@@ -680,6 +694,7 @@ class AuthService {
         'gender': _currentUser!.gender ?? cached?['gender'] ?? '',
         'email': _currentUser!.email.isNotEmpty ? _currentUser!.email : (cached?['email'] ?? ''),
         'phone': _currentUser!.phone ?? cached?['phone'] ?? '',
+        'nik': _currentUser!.nik.isNotEmpty ? _currentUser!.nik : (cached?['nik'] ?? ''),
         'provinsi': _currentUser!.provinsi ?? cached?['provinsi'] ?? '',
         'provinsiId': _currentUser!.provinsiId ?? cached?['provinsiId'] ?? '',
         'kota': kota,
@@ -704,6 +719,7 @@ class AuthService {
       'gender': '',
       'email': '',
       'phone': '',
+      'nik': '',
       'provinsi': '',
       'provinsiId': '',
       'kota': '',
@@ -777,6 +793,7 @@ class AuthService {
     final dob = (data['dob'] as String?)?.trim() ?? '';
     final rawGender = (data['gender'] as String?)?.trim() ?? '';
     final phone = (data['phone'] as String?)?.trim() ?? '';
+    final nik = parsed.nik;
     final provinsi = parsed.provinsi ?? '';
     final provinsiId = parsed.provinsiId ?? '';
     final kabupatenKota = parsed.kabupatenKota ?? '';
@@ -802,6 +819,7 @@ class AuthService {
     final effectivePhone = isAdminUser
         ? await getAdminLocalPhone()
         : phone;
+    final effectiveNik = data.containsKey('nik') ? nik : (existingProfile['nik'] ?? '');
     final email = (rawEmail != null && rawEmail.isNotEmpty) ? rawEmail : existingProfile['email']!;
     final effectiveAddress = address.isNotEmpty ? address : (existingProfile['alamat'] ?? existingProfile['address'] ?? '');
     final effectiveProvinsi = provinsi.isNotEmpty ? provinsi : (existingProfile['provinsi'] ?? '');
@@ -831,6 +849,7 @@ class AuthService {
       'gender': gender,
       'email': email,
       'phone': effectivePhone,
+      'nik': effectiveNik,
       'provinsi': effectiveProvinsi,
       'provinsiId': effectiveProvinsiId,
       'kota': effectiveKabupatenKota,
@@ -856,6 +875,7 @@ class AuthService {
         dob: dob,
         gender: gender,
         phone: effectivePhone,
+        nik: effectiveNik,
         address: effectiveAddress,
         provinsi: effectiveProvinsi,
         provinsiId: effectiveProvinsiId,
@@ -887,6 +907,7 @@ class AuthService {
     String? gender,
     String? email,
     String? phone,
+    String? nik,
     String? address,
     String? provinsi,
     String? provinsiId,
@@ -957,6 +978,7 @@ class AuthService {
       'gender': gender ?? current['gender'] ?? 'Perempuan',
       'email': email ?? current['email'] ?? '',
       'phone': phone ?? current['phone'] ?? '',
+      'nik': nik != null ? nik.trim() : (current['nik'] ?? ''),
       'provinsi': effectiveProvinsi,
       'provinsiId': effectiveProvinsiId,
       'kota': effectiveKabupatenKota,
@@ -987,6 +1009,7 @@ class AuthService {
         dob: updatedMap['dob'],
         gender: updatedMap['gender'],
         phone: updatedMap['phone'],
+        nik: updatedMap['nik'],
         address: updatedMap['alamat'],
         provinsi: effectiveProvinsi,
         provinsiId: effectiveProvinsiId,
@@ -1025,6 +1048,7 @@ class AuthService {
           if (computedAge != null && computedAge > 0) 'usia': computedAge,
           'gender': updatedMap['gender'],
           'phone': updatedMap['phone'],
+          'nik': updatedMap['nik'],
           'alamat': updatedMap['alamat'],
           'address': updatedMap['address'],
           'provinsi': effectiveProvinsi,
@@ -1347,6 +1371,7 @@ class AuthService {
       String dob = '';
       String gender = 'Perempuan';
       String phone = '';
+      String nik = '';
       String name = defaultName;
       String provinsi = '';
       String provinsiId = '';
@@ -1375,6 +1400,7 @@ class AuthService {
             'photoUrl': photoUrl,
             'photoPath': photoUrl,
             'phone': '',
+            'nik': '',
             'dob': '',
             'gender': '',
             'provinsi': '',
@@ -1405,6 +1431,7 @@ class AuthService {
           dob = (data['dob'] as String?)?.trim() ?? '';
           gender = (data['gender'] as String?)?.trim() ?? 'Perempuan';
           phone = (data['phone'] as String?)?.trim() ?? '';
+          nik = parsed.nik;
           provinsi = parsed.provinsi ?? '';
           provinsiId = parsed.provinsiId ?? '';
           kabupatenKota = parsed.kabupatenKota ?? '';
@@ -1439,6 +1466,7 @@ class AuthService {
           dob = cached['dob'] ?? '';
           gender = cached['gender'] ?? 'Perempuan';
           phone = cached['phone'] ?? '';
+          nik = cached['nik'] ?? '';
           provinsi = cached['provinsi'] ?? '';
           provinsiId = cached['provinsiId'] ?? '';
           kabupatenKota = cached['kabupatenKota'] ?? cached['kota'] ?? '';
@@ -1459,6 +1487,7 @@ class AuthService {
         'gender': gender,
         'email': email,
         'phone': phone,
+        'nik': nik,
         'provinsi': provinsi,
         'provinsiId': provinsiId,
         'kota': kabupatenKota,
@@ -1486,6 +1515,7 @@ class AuthService {
         dob: dob,
         gender: gender,
         phone: phone,
+        nik: nik,
         address: resolvedAddr.isNotEmpty ? resolvedAddr : null,
         provinsi: provinsi.isNotEmpty ? provinsi : null,
         provinsiId: provinsiId.isNotEmpty ? provinsiId : null,
@@ -1588,6 +1618,7 @@ class AuthService {
         'photoUrl': '',
         'photoPath': '',
         'phone': '',
+        'nik': '',
         'dob': '',
         'gender': '',
         'provinsi': '',
@@ -1614,6 +1645,7 @@ class AuthService {
         'gender': 'Perempuan',
         'email': cleanEmail,
         'phone': '',
+        'nik': '',
         'joined': 'Bergabung sejak ${DateTime.now().year}',
         'avatar': 'assets/avatar_zahra.png',
         'photo_path': '',
@@ -1665,6 +1697,7 @@ class AuthService {
         'gender': 'Perempuan',
         'email': cleanEmail,
         'phone': '',
+        'nik': '',
         'joined': 'Bergabung sejak ${DateTime.now().year}',
         'avatar': 'assets/avatar_zahra.png',
         'photo_path': '',
@@ -1821,6 +1854,7 @@ class AuthService {
         final dob = (data['dob'] as String?) ?? '';
         final rawGender = (data['gender'] as String?)?.trim() ?? '';
         final phone = (data['phone'] as String?) ?? '';
+        final nik = parsed.nik;
         final provinsi = parsed.provinsi ?? '';
         final provinsiId = parsed.provinsiId ?? '';
         final kabupatenKota = parsed.kabupatenKota ?? '';
@@ -1839,6 +1873,7 @@ class AuthService {
           'gender': gender,
           'email': email,
           'phone': phone,
+          'nik': nik,
           'provinsi': provinsi,
           'provinsiId': provinsiId,
           'kota': kabupatenKota,
@@ -1866,6 +1901,7 @@ class AuthService {
           dob: dob,
           gender: gender,
           phone: phone,
+          nik: nik,
           address: resolvedAddr.isNotEmpty ? resolvedAddr : null,
           provinsi: provinsi.isNotEmpty ? provinsi : null,
           provinsiId: provinsiId.isNotEmpty ? provinsiId : null,
@@ -2388,6 +2424,7 @@ class AuthService {
         'gender': account.gender ?? 'Perempuan',
         'email': account.email,
         'phone': account.phone ?? '',
+        'nik': account.nik,
         'joined': 'Bergabung sejak September 2025',
         'avatar': account.avatarUrl ?? 'assets/avatar_zahra.png',
         'photo_path': account.photoPath ?? '',
@@ -2402,6 +2439,7 @@ class AuthService {
         'email': account.email,
         'photoUrl': account.avatarUrl ?? '',
         'phone': account.phone ?? '',
+        if (account.nik.isNotEmpty) 'nik': account.nik,
         'dob': account.dob ?? '',
         'gender': account.gender ?? '',
         'role': account.isAdmin ? 'admin' : 'user',
@@ -2832,6 +2870,7 @@ class AuthService {
         final dob = (data['dob'] as String?) ?? '';
         final rawGender = (data['gender'] as String?)?.trim() ?? '';
         final phone = (data['phone'] as String?) ?? '';
+        final nik = parsed.nik;
         final isGated = (data['isBiodataComplete'] == true) ||
             (dob.isNotEmpty && rawGender.isNotEmpty && phone.isNotEmpty);
         final gender = rawGender.isNotEmpty ? rawGender : 'Perempuan';
@@ -2850,6 +2889,7 @@ class AuthService {
           'gender': gender,
           'email': email,
           'phone': phone,
+          'nik': nik,
           'provinsi': provinsi,
           'provinsiId': provinsiId,
           'kota': kabupatenKota,
@@ -2877,6 +2917,7 @@ class AuthService {
           dob: dob,
           gender: gender,
           phone: phone,
+          nik: nik,
           address: resolvedAddr.isNotEmpty ? resolvedAddr : null,
           provinsi: provinsi.isNotEmpty ? provinsi : null,
           provinsiId: provinsiId.isNotEmpty ? provinsiId : null,
@@ -2913,6 +2954,7 @@ class AuthService {
           dob: prof['dob'],
           gender: prof['gender'],
           phone: prof['phone'],
+          nik: prof['nik'] ?? '',
           isBiodataComplete: isGated,
         );
         _saveSession(_currentUser!);

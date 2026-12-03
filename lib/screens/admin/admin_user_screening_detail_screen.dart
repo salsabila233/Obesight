@@ -267,6 +267,22 @@ class AdminUserScreeningDetailScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 1),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'NIK: ${user.nik.trim().isNotEmpty ? user.nik.trim() : '-'}',
+                          style: GoogleFonts.poppins(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w500,
+                            color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 1),
                     Text(
                       user.genderAndAgeDotFormatted != '--'
                           ? user.genderAndAgeDotFormatted

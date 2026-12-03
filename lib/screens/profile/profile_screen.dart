@@ -110,6 +110,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     // Sinkronisasi nama, email, dan tanggal bergabung dari data akun
+    final rawNik = (_profileData['nik'] ?? widget.user.nik).trim();
+    final nik = rawNik.isNotEmpty ? rawNik : 'NIK belum diisi';
     final name = _profileData['name'] ?? widget.user.name;
     final email = _profileData['email'] ?? widget.user.email;
     final dob = _profileData['dob'] ?? widget.user.dob ?? '12 Juli 2003';
@@ -353,6 +355,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                     _buildInfoRow(
                       isDark: isDark,
+                      icon: Icons.badge_outlined,
+                      iconBg: isDark ? const Color(0xFF1E3A2F) : const Color(0xFFE8F5EE),
+                      iconColor: const Color(0xFF246B4D),
+                      label: 'NIK',
+                      value: nik,
+                    ),
+                    _buildInfoRow(
+                      isDark: isDark,
                       icon: Icons.person_outline_rounded,
                       iconBg: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
                       iconColor: const Color(0xFF64748B),
@@ -457,7 +467,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required String value,
     bool isLast = false,
   }) {
-    final isUnset = value == 'Alamat belum diisi' || value.isEmpty || value == '-';
+    final isUnset = value == 'Alamat belum diisi' ||
+        value == 'NIK belum diisi' ||
+        value.isEmpty ||
+        value == '-';
     return Padding(
       padding: EdgeInsets.only(bottom: isLast ? 0 : 14),
       child: Row(

@@ -129,6 +129,7 @@ void main() {
         dob: '12 Juli 2003',
         gender: 'Perempuan',
         phone: '081234567890',
+        nik: '3515123456789012',
         role: UserRole.user,
       );
 
@@ -251,6 +252,7 @@ void main() {
         name: 'Edit Tester',
         email: 'edit@gmail.com',
         username: 'edittester',
+        nik: '3515123456789012',
         provinsi: 'Bali',
         provinsiId: '51',
         kabupatenKota: 'Kabupaten Badung',
@@ -261,6 +263,7 @@ void main() {
       );
 
       final initialProfile = {
+        'nik': '3515123456789012',
         'name': 'Edit Tester',
         'email': 'edit@gmail.com',
         'dob': '12 Juli 2003',

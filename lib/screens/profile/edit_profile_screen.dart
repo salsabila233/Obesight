@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../widgets/app_alert.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
@@ -27,6 +28,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   final _authService = AuthService();
   final _picker = ImagePicker();
 
+  late TextEditingController _nikController;
   late TextEditingController _nameController;
   late TextEditingController _dobController;
   late TextEditingController _emailController;
@@ -43,6 +45,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   bool _isPhotoRemoved = false;
 
   // Nilai awal untuk mendeteksi perubahan
+  late String _initialNik;
   late String _initialName;
   late String _initialDob;
   late String _initialEmail;
@@ -61,6 +64,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   @override
   void initState() {
     super.initState();
+    _initialNik = (widget.initialProfile['nik'] ?? widget.user.nik).trim();
     _initialName = widget.initialProfile['name'] ?? widget.user.name;
     _initialDob = widget.initialProfile['dob'] ?? '';
     _initialEmail = widget.initialProfile['email'] ?? widget.user.email;
@@ -79,6 +83,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _initialPhotoPath = widget.initialProfile['photo_path'] ?? '';
     _initialIsRemoved = widget.initialProfile['avatar'] == 'removed';
 
+    _nikController = TextEditingController(text: _initialNik);
     _nameController = TextEditingController(text: _initialName);
     _dobController = TextEditingController(text: _initialDob);
     _emailController = TextEditingController(text: _initialEmail);
@@ -101,6 +106,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   @override
   void dispose() {
+    _nikController.dispose();
     _nameController.dispose();
     _dobController.dispose();
     _emailController.dispose();
@@ -111,6 +117,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   /// Mengecek apakah ada perubahan data pada formulir atau foto
   bool get _hasChanges {
+    final isNikChanged = _nikController.text.trim() != _initialNik;
     final isNameChanged = _nameController.text.trim() != _initialName;
     final isDobChanged = _dobController.text.trim() != _initialDob;
     final isEmailChanged = _emailController.text.trim() != _initialEmail;
@@ -122,7 +129,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final isGenderChanged = _selectedGender != _initialGender;
     final isPhotoChanged = _selectedImageFile != null || (_isPhotoRemoved != _initialIsRemoved);
 
-    return isNameChanged ||
+    return isNikChanged ||
+        isNameChanged ||
         isDobChanged ||
         isEmailChanged ||
         isPhoneChanged ||
@@ -408,6 +416,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     await _authService.updateUserProfile(
       userId: widget.user.id,
+      nik: _nikController.text.trim(),
       name: _nameController.text.trim(),
       dob: _dobController.text.trim(),
       gender: _selectedGender,
@@ -607,6 +616,21 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _buildTextField(
+                          label: 'NIK',
+                          controller: _nikController,
+                          icon: Icons.badge_outlined,
+                          hint: 'Contoh: 3515123456789012',
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(16),
+                          ],
+                          validator: UserModel.validateNik,
+                          isDark: isDark,
+                        ),
+                        const SizedBox(height: 16),
+
+                        _buildTextField(
                           label: 'Nama Lengkap',
                           controller: _nameController,
                           icon: Icons.person_outline_rounded,
@@ -764,6 +788,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     required IconData icon,
     String? hint,
     TextInputType? keyboardType,
+    List<TextInputFormatter>? inputFormatters,
     String? Function(String?)? validator,
     required bool isDark,
   }) {
@@ -786,6 +811,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         TextFormField(
           controller: controller,
           keyboardType: keyboardType,
+          inputFormatters: inputFormatters,
           validator: validator,
           style: GoogleFonts.poppins(fontSize: 13.5, color: textDark),
           decoration: InputDecoration(

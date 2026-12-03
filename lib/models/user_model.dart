@@ -15,6 +15,7 @@ class UserModel {
   final int? directAge;
   final String? gender;
   final String? phone;
+  final String nik;
   final String? address;
   final String? provinsi;
   final String? provinsiId;
@@ -44,6 +45,7 @@ class UserModel {
     this.directAge,
     this.gender,
     this.phone,
+    this.nik = '',
     this.address,
     this.provinsi,
     this.provinsiId,
@@ -62,6 +64,15 @@ class UserModel {
   });
 
   bool get isAdmin => role == UserRole.admin;
+
+  /// Validasi NIK: wajib tepat 16 digit angka.
+  static String? validateNik(String? value) {
+    final clean = (value ?? '').trim();
+    if (!RegExp(r'^\d{16}$').hasMatch(clean)) {
+      return 'NIK harus 16 digit angka';
+    }
+    return null;
+  }
 
   String get roleDisplayName => isAdmin ? 'Administrator' : 'Pengguna Biasa';
 
@@ -428,6 +439,7 @@ class UserModel {
             map['noHp'])
         ?.toString()
         .trim();
+    final nik = (map['nik'] ?? '').toString().trim();
     final rawAddress = (map['alamat'] ??
             map['address'] ??
             map['userAddress'] ??
@@ -527,6 +539,7 @@ class UserModel {
       directAge: parsedDirectAge,
       gender: (gender != null && gender.isNotEmpty) ? gender : null,
       phone: (phone != null && phone.isNotEmpty) ? phone : null,
+      nik: nik,
       address: resolvedAddress,
       provinsi: (provinsi != null && provinsi.isNotEmpty) ? provinsi : null,
       provinsiId: (provinsiId != null && provinsiId.isNotEmpty) ? provinsiId : null,
@@ -569,6 +582,7 @@ class UserModel {
       if (directAge != null) 'usia': directAge,
       'gender': gender ?? '',
       'phone': phone ?? '',
+      'nik': nik,
       'alamat': effectiveAddress,
       'address': effectiveAddress,
       'provinsi': provinsi ?? '',
@@ -602,6 +616,7 @@ class UserModel {
     int? directAge,
     String? gender,
     String? phone,
+    String? nik,
     String? address,
     String? provinsi,
     String? provinsiId,
@@ -631,6 +646,7 @@ class UserModel {
       directAge: directAge ?? this.directAge,
       gender: gender ?? this.gender,
       phone: phone ?? this.phone,
+      nik: nik ?? this.nik,
       address: address ?? this.address,
       provinsi: provinsi ?? this.provinsi,
       provinsiId: provinsiId ?? this.provinsiId,

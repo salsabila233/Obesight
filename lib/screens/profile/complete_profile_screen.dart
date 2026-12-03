@@ -30,6 +30,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   final _authService = AuthService();
 
+  late TextEditingController _nikController;
   late TextEditingController _nameController;
   late TextEditingController _emailController;
   late TextEditingController _dobController;
@@ -50,6 +51,9 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     super.initState();
     final profile = _authService.getUserProfile(widget.user.id);
 
+    final initialNik = widget.user.nik.trim().isNotEmpty
+        ? widget.user.nik.trim()
+        : (profile['nik']?.trim() ?? '');
     final initialName = widget.user.name.isNotEmpty && widget.user.name != 'Pengguna ObeSight'
         ? widget.user.name
         : (profile['name']?.isNotEmpty == true ? profile['name']! : widget.user.name);
@@ -66,6 +70,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
         ? profile['alamatDetail']!
         : (widget.user.alamatDetail ?? '');
 
+    _nikController = TextEditingController(text: initialNik);
     _nameController = TextEditingController(text: initialName);
     _emailController = TextEditingController(text: initialEmail);
     _dobController = TextEditingController(text: initialDob);
@@ -86,6 +91,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
 
   @override
   void dispose() {
+    _nikController.dispose();
     _nameController.dispose();
     _emailController.dispose();
     _dobController.dispose();
@@ -173,6 +179,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       _isLoading = true;
     });
 
+    final nik = _nikController.text.trim();
     final name = _nameController.text.trim();
     final dob = _dobController.text.trim();
     final gender = _selectedGender!;
@@ -186,6 +193,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     // 1. Simpan secara asinkron ke AuthService & Cloud Firestore users/{uid}
     await _authService.updateUserProfile(
       userId: widget.user.id,
+      nik: nik,
       name: name,
       dob: dob,
       gender: gender,
@@ -207,6 +215,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     });
 
     final updatedUser = widget.user.copyWith(
+      nik: nik,
       name: name,
       dob: dob,
       gender: gender,
@@ -397,6 +406,39 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // Field 0: NIK (Wajib 16 digit angka)
+                      Row(
+                        children: [
+                          Text(
+                            'NIK',
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: textDark,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Text('*', style: TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        controller: _nikController,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(16),
+                        ],
+                        style: GoogleFonts.poppins(fontSize: 13.5, color: textDark),
+                        decoration: InputDecoration(
+                          hintText: 'Contoh: 3515123456789012',
+                          prefixIcon: Icon(Icons.badge_outlined, color: textMuted, size: 20),
+                        ),
+                        validator: UserModel.validateNik,
+                      ),
+
+                      const SizedBox(height: 18),
+
                       // Field 1: Nama Lengkap
                       Text(
                         'Nama Lengkap',

@@ -95,6 +95,12 @@ void main() {
         findsOneWidget,
       );
 
+      // Isi field NIK (wajib 16 digit angka)
+      final nikField = find.widgetWithText(TextFormField, 'Contoh: 3515123456789012');
+      expect(nikField, findsOneWidget);
+      await tester.enterText(nikField, '3515123456789012');
+      await tester.pump();
+
       // Cari input Nomor Telepon dan masukkan nomor yang valid
       final phoneField = find.widgetWithText(TextFormField, 'Contoh: 081234567890');
       expect(phoneField, findsOneWidget);
