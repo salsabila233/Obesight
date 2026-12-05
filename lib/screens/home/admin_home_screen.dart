@@ -3451,6 +3451,14 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
   }
 
   Widget _buildPatientCountCard(bool isDark, AdminReportData data) {
+    final displayTotalPatients = data.allPatients.isNotEmpty
+        ? data.allPatients.length
+        : data.totalPatients;
+    final formattedTotal = AdminReportService.formatNumber(displayTotalPatients);
+    final subtitleText = displayTotalPatients == data.totalPatients
+        ? 'Seluruh pasien aktif terdaftar • Terdaftar pada rentang $_selectedLaporanPeriod'
+        : 'Seluruh pasien aktif terdaftar (${data.totalPatients} memenuhi rentang $_selectedLaporanPeriod & profil lengkap)';
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -3498,7 +3506,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${data.totalPatients}',
+                  formattedTotal,
                   style: GoogleFonts.poppins(
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
@@ -3506,7 +3514,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                   ),
                 ),
                 Text(
-                  'Terdaftar pada rentang $_selectedLaporanPeriod',
+                  subtitleText,
                   style: GoogleFonts.poppins(
                     fontSize: 11,
                     color: isDark
@@ -3524,7 +3532,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
-              '${data.totalPatients} Pasien',
+              '$formattedTotal Pasien',
               style: GoogleFonts.poppins(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,

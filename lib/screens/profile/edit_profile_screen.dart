@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
+import '../../services/satusehat_service.dart';
 import '../../services/wilayah_service.dart';
 import '../../widgets/wilayah_dropdown_section.dart';
 
@@ -422,14 +424,20 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         ? (wilayahAddress.isNotEmpty ? '$detailText, $wilayahAddress' : detailText)
         : wilayahAddress;
 
+    final updatedNik = _nikController.text.trim();
+    final updatedName = _nameController.text.trim();
+    final updatedDob = _dobController.text.trim();
+    final updatedEmail = _emailController.text.trim();
+    final updatedPhone = _phoneController.text.trim();
+
     await _authService.updateUserProfile(
       userId: widget.user.id,
-      nik: _nikController.text.trim(),
-      name: _nameController.text.trim(),
-      dob: _dobController.text.trim(),
+      nik: updatedNik,
+      name: updatedName,
+      dob: updatedDob,
       gender: _selectedGender,
-      email: _emailController.text.trim(),
-      phone: _phoneController.text.trim(),
+      email: updatedEmail,
+      phone: updatedPhone,
       provinsi: _wilayahSelection.provinsiName,
       provinsiId: _wilayahSelection.provinsiId,
       kabupatenKota: _wilayahSelection.kabupatenKotaName,
@@ -441,6 +449,28 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       avatar: avatarToSave,
       photoPath: photoPathToSave,
     );
+
+    if (UserModel.validateNik(updatedNik) == null &&
+        updatedName.isNotEmpty &&
+        updatedDob.isNotEmpty &&
+        _selectedGender.isNotEmpty) {
+      final syncFuture = _authService.syncPatientNikToSatusehat(
+        userId: widget.user.id,
+        nik: updatedNik,
+        name: updatedName,
+        gender: _selectedGender,
+        dob: updatedDob,
+        phone: updatedPhone,
+        email: updatedEmail,
+        address: effectiveAddress,
+        city: _wilayahSelection.kabupatenKotaName,
+      );
+      if (SatuSehatService.instance.testTransportOverride != null) {
+        await syncFuture;
+      } else {
+        unawaited(syncFuture);
+      }
+    }
 
     if (!mounted) return;
     setState(() {

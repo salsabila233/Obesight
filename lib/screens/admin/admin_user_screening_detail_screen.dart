@@ -282,6 +282,19 @@ class AdminUserScreeningDetailScreen extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (user.hasSatusehatLinked) ...[
+                      const SizedBox(height: 1),
+                      Text(
+                        'IHS: ${user.satusehatIhsNumber!.trim()}',
+                        style: GoogleFonts.poppins(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF16A34A),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                     const SizedBox(height: 1),
                     Text(
                       user.genderAndAgeDotFormatted != '--'

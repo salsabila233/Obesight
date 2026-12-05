@@ -697,5 +697,70 @@ void main() {
       expect(afterUpdate.regionRows.any((r) => r.label.contains('Bandung')), isFalse);
       expect(afterUpdate.regionRows.any((r) => r.label.contains('Sleman')), isTrue);
     });
+
+    testWidgets('Kartu Total Pengguna (Pasien) di Laporan menghitung seluruh pasien aktif termasuk yang belum isi gender atau di luar rentang', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.75;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final now = DateTime.now();
+      final users = [
+        UserModel(
+          id: 'u_complete_in',
+          name: 'Pasien Lengkap',
+          email: 'lengkap@mail.com',
+          username: 'lengkap',
+          role: UserRole.user,
+          gender: 'Perempuan',
+          createdAt: now.subtract(const Duration(days: 1)),
+        ),
+        UserModel(
+          id: 'u_nogender_in',
+          name: 'Pasien Tanpa Gender',
+          email: 'nogender@mail.com',
+          username: 'nogender',
+          role: UserRole.user,
+          gender: '',
+          createdAt: now.subtract(const Duration(days: 1)),
+        ),
+        UserModel(
+          id: 'u_older_out',
+          name: 'Pasien Lama',
+          email: 'lama@mail.com',
+          username: 'lama',
+          role: UserRole.user,
+          gender: 'Laki-laki',
+          createdAt: now.subtract(const Duration(days: 45)),
+        ),
+      ];
+
+      final report = AdminReportService.computeReportData(
+        users: users,
+        allScreenings: const [],
+        startDate: now.subtract(const Duration(days: 7)),
+        endDate: now,
+      );
+      expect(report.allPatients.length, 3);
+      expect(report.totalPatients, 1);
+      expect(report.newUsersCount, 2);
+
+      AdminReportService.instance.setMockData(
+        users: users,
+        screenings: const [],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: AdminHomeScreen(user: adminUser, initialIndex: 3),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Total Pengguna (Pasien)'), findsOneWidget);
+      expect(find.text('3 Pasien'), findsOneWidget);
+    });
   });
 }

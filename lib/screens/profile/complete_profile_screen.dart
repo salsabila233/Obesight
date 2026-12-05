@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../widgets/app_alert.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
+import '../../services/satusehat_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/wilayah_dropdown_section.dart';
 import '../home/admin_home_screen.dart';
@@ -233,6 +235,25 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       address: address,
     );
 
+    // 1b. Alur B SATUSEHAT Sandbox: daftarkan/sinkronkan NIK ke resource Patient lewat backend
+    SatuSehatSyncResult? satusehatResult;
+    final syncFuture = _authService.syncPatientNikToSatusehat(
+      userId: widget.user.id,
+      nik: nik,
+      name: name,
+      gender: gender,
+      dob: dob,
+      phone: phone,
+      email: _emailController.text.trim(),
+      address: address,
+      city: _wilayahSelection.kabupatenKotaName,
+    );
+    if (SatuSehatService.instance.testTransportOverride != null) {
+      satusehatResult = await syncFuture;
+    } else {
+      unawaited(syncFuture);
+    }
+
     if (!mounted) return;
 
     setState(() {
@@ -253,6 +274,9 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       kecamatanId: _wilayahSelection.kecamatanId,
       alamatDetail: alamatDetail.isNotEmpty ? alamatDetail : null,
       address: address,
+      satusehatIhsNumber: satusehatResult?.ihsNumber,
+      satusehatStatus: satusehatResult?.status,
+      satusehatMessage: satusehatResult?.message,
       isBiodataComplete: true,
     );
 

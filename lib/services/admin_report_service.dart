@@ -1548,10 +1548,15 @@ class AdminReportService {
       prevTotalScreenings,
     );
 
-    // b) Pengguna Baru
-    final newUsersCount = filteredPatients.length;
+    // b) Pengguna Baru (menghitung semua pasien reguler pada rentang tanggal, termasuk yang belum mengisi gender)
+    final newUsersCount = allRegularUsers.where((u) {
+      if (startDate == null || endDate == null) return true;
+      final uDate = extractUserDate(u);
+      if (uDate == null) return false;
+      return isDateInRange(uDate, startDate, endDate);
+    }).length;
     final prevNewUsers = prevPeriod != null
-        ? patients
+        ? allRegularUsers
             .where((u) => isDateInRange(extractUserDate(u), prevPeriod.start, prevPeriod.end))
             .toList()
         : <UserModel>[];

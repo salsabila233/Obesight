@@ -24,6 +24,10 @@ class UserModel {
   final String? kecamatan;
   final String? kecamatanId;
   final String? alamatDetail;
+  final String? satusehatIhsNumber;
+  final String? satusehatStatus;
+  final String? satusehatMessage;
+  final DateTime? satusehatSyncedAt;
   final bool isBiodataComplete;
   final double bmiScore;
   final String bmiCategory;
@@ -54,6 +58,10 @@ class UserModel {
     this.kecamatan,
     this.kecamatanId,
     this.alamatDetail,
+    this.satusehatIhsNumber,
+    this.satusehatStatus,
+    this.satusehatMessage,
+    this.satusehatSyncedAt,
     this.isBiodataComplete = false,
     this.bmiScore = 22.8,
     this.bmiCategory = 'Normal',
@@ -76,6 +84,10 @@ class UserModel {
 
   /// True jika NIK terisi valid (16 digit angka).
   bool get hasValidNik => validateNik(nik) == null;
+
+  /// True jika NIK sudah terhubung dengan IHS Number SATUSEHAT Sandbox.
+  bool get hasSatusehatLinked =>
+      satusehatIhsNumber != null && satusehatIhsNumber!.trim().isNotEmpty;
 
   String get roleDisplayName => isAdmin ? 'Administrator' : 'Pengguna Biasa';
 
@@ -530,6 +542,26 @@ class UserModel {
         'Rendah';
     final joined = (map['joined'] ?? map['bergabung'] ?? map['joinedFormatted'])?.toString().trim();
 
+    final satusehatIhsNumber = (map['satusehatIhsNumber'] ??
+            map['ihsNumber'] ??
+            map['ihs_number'])
+        ?.toString()
+        .trim();
+    final satusehatStatus =
+        (map['satusehatStatus'] ?? map['satusehat_status'])?.toString().trim();
+    final satusehatMessage =
+        (map['satusehatMessage'] ?? map['satusehat_message'])?.toString().trim();
+
+    DateTime? parsedSatusehatSyncedAt;
+    final syncedVal = map['satusehatSyncedAt'] ?? map['satusehat_synced_at'];
+    if (syncedVal is Timestamp) {
+      parsedSatusehatSyncedAt = syncedVal.toDate();
+    } else if (syncedVal is String) {
+      parsedSatusehatSyncedAt = DateTime.tryParse(syncedVal);
+    } else if (syncedVal is int) {
+      parsedSatusehatSyncedAt = DateTime.fromMillisecondsSinceEpoch(syncedVal);
+    }
+
     return UserModel(
       id: id,
       name: name,
@@ -552,6 +584,16 @@ class UserModel {
       kecamatan: (kecamatan != null && kecamatan.isNotEmpty) ? kecamatan : null,
       kecamatanId: (kecamatanId != null && kecamatanId.isNotEmpty) ? kecamatanId : null,
       alamatDetail: (alamatDetail != null && alamatDetail.isNotEmpty) ? alamatDetail : null,
+      satusehatIhsNumber: (satusehatIhsNumber != null && satusehatIhsNumber.isNotEmpty)
+          ? satusehatIhsNumber
+          : null,
+      satusehatStatus: (satusehatStatus != null && satusehatStatus.isNotEmpty)
+          ? satusehatStatus
+          : null,
+      satusehatMessage: (satusehatMessage != null && satusehatMessage.isNotEmpty)
+          ? satusehatMessage
+          : null,
+      satusehatSyncedAt: parsedSatusehatSyncedAt,
       isBiodataComplete: isBioComplete,
       bmiScore: bmiVal,
       bmiCategory: bmiCat,
@@ -597,6 +639,14 @@ class UserModel {
       'kecamatan': kecamatan ?? '',
       'kecamatanId': kecamatanId ?? '',
       'alamatDetail': detail,
+      if (satusehatIhsNumber != null && satusehatIhsNumber!.isNotEmpty)
+        'satusehatIhsNumber': satusehatIhsNumber,
+      if (satusehatStatus != null && satusehatStatus!.isNotEmpty)
+        'satusehatStatus': satusehatStatus,
+      if (satusehatMessage != null && satusehatMessage!.isNotEmpty)
+        'satusehatMessage': satusehatMessage,
+      if (satusehatSyncedAt != null)
+        'satusehatSyncedAt': Timestamp.fromDate(satusehatSyncedAt!),
       'isBiodataComplete': isBiodataComplete,
       'bmiScore': bmiScore,
       'bmiCategory': bmiCategory,
@@ -629,6 +679,10 @@ class UserModel {
     String? kecamatan,
     String? kecamatanId,
     String? alamatDetail,
+    String? satusehatIhsNumber,
+    String? satusehatStatus,
+    String? satusehatMessage,
+    DateTime? satusehatSyncedAt,
     bool? isBiodataComplete,
     double? bmiScore,
     String? bmiCategory,
@@ -659,6 +713,10 @@ class UserModel {
       kecamatan: kecamatan ?? this.kecamatan,
       kecamatanId: kecamatanId ?? this.kecamatanId,
       alamatDetail: alamatDetail ?? this.alamatDetail,
+      satusehatIhsNumber: satusehatIhsNumber ?? this.satusehatIhsNumber,
+      satusehatStatus: satusehatStatus ?? this.satusehatStatus,
+      satusehatMessage: satusehatMessage ?? this.satusehatMessage,
+      satusehatSyncedAt: satusehatSyncedAt ?? this.satusehatSyncedAt,
       isBiodataComplete: isBiodataComplete ?? this.isBiodataComplete,
       bmiScore: bmiScore ?? this.bmiScore,
       bmiCategory: bmiCategory ?? this.bmiCategory,

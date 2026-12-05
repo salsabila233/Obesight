@@ -2,6 +2,11 @@ import { defineConfig } from 'vite';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
+const { SatuSehatClient, handleSatuSehatHttp } = require('./backend/satusehat_client.js');
+const sharedSatuSehatClient = new SatuSehatClient();
 
 // Load .env if present
 function loadEnv() {
@@ -308,10 +313,28 @@ function authOtpApiPlugin() {
   };
 }
 
+// Plugin API SATUSEHAT Sandbox Middleware (/api/satusehat/*)
+function satuSehatApiPlugin() {
+  return {
+    name: 'obesight-satusehat-api',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (req.url && req.url.startsWith('/api/satusehat/')) {
+          const handled = await handleSatuSehatHttp(req, res, {
+            client: sharedSatuSehatClient,
+          });
+          if (handled) return;
+        }
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig({
   server: {
     host: true,
     port: 3000
   },
-  plugins: [authOtpApiPlugin()]
+  plugins: [authOtpApiPlugin(), satuSehatApiPlugin()]
 });

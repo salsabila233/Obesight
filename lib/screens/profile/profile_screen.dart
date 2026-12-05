@@ -18,6 +18,7 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   final _authService = AuthService();
   late Map<String, String> _profileData;
+  bool _isSyncingSatusehat = false;
 
   @override
   void initState() {
@@ -60,6 +61,57 @@ class _ProfileScreenState extends State<ProfileScreen> {
         context,
         'Profil berhasil diperbarui!',
         duration: const Duration(seconds: 3),
+      );
+    }
+  }
+
+  /// Sinkronkan NIK pengguna secara manual ke backend SATUSEHAT Sandbox
+  Future<void> _syncSatusehatManual({
+    required String rawNik,
+    required String name,
+    required String gender,
+    required String dob,
+    required String phone,
+    required String email,
+    required String address,
+    required String city,
+  }) async {
+    if (_isSyncingSatusehat) return;
+    if (UserModel.validateNik(rawNik) != null) {
+      AppAlert.showError(
+        context,
+        'Lengkapi NIK 16 digit terlebih dahulu melalui Edit Profil.',
+      );
+      return;
+    }
+
+    setState(() => _isSyncingSatusehat = true);
+    final res = await _authService.syncPatientNikToSatusehat(
+      userId: widget.user.id,
+      nik: rawNik,
+      name: name,
+      gender: gender,
+      dob: dob,
+      phone: phone,
+      email: email,
+      address: address,
+      city: city,
+    );
+    if (!mounted) return;
+    setState(() => _isSyncingSatusehat = false);
+    _loadProfileData();
+
+    if (res.success) {
+      AppAlert.showSuccess(
+        context,
+        'NIK terhubung ke SATUSEHAT Sandbox (IHS: ${res.ihsNumber ?? '-'})',
+      );
+    } else {
+      AppAlert.showError(
+        context,
+        res.message.isNotEmpty
+            ? res.message
+            : 'Gagal menyinkronkan NIK ke SATUSEHAT Sandbox.',
       );
     }
   }
@@ -373,6 +425,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       label: 'NIK',
                       value: nik,
                     ),
+                    _buildSatusehatRow(
+                      isDark: isDark,
+                      rawNik: rawNik,
+                      name: name,
+                      gender: rawProfileGender,
+                      dob: dob,
+                      phone: phone,
+                      email: email,
+                      address: (_profileData['alamat'] ?? widget.user.addressDisplay).toString(),
+                      city: kabupatenKota,
+                    ),
                     _buildInfoRow(
                       isDark: isDark,
                       icon: Icons.person_outline_rounded,
@@ -466,6 +529,109 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildSatusehatRow({
+    required bool isDark,
+    required String rawNik,
+    required String name,
+    required String gender,
+    required String dob,
+    required String phone,
+    required String email,
+    required String address,
+    required String city,
+  }) {
+    final ihs = (_profileData['satusehatIhsNumber'] ?? widget.user.satusehatIhsNumber ?? '').trim();
+    final isLinked = ihs.isNotEmpty;
+    final hasValidNik = UserModel.validateNik(rawNik) == null;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: isLinked
+                  ? (isDark ? const Color(0xFF143326) : const Color(0xFFDCFCE7))
+                  : (isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9)),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              isLinked ? Icons.verified_user_rounded : Icons.cloud_sync_outlined,
+              size: 17,
+              color: isLinked ? const Color(0xFF16A34A) : const Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            'SATUSEHAT',
+            style: GoogleFonts.poppins(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: isLinked
+                  ? Text(
+                      'IHS: $ihs',
+                      textAlign: TextAlign.right,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF16A34A),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    )
+                  : InkWell(
+                      onTap: (hasValidNik && !_isSyncingSatusehat)
+                          ? () => _syncSatusehatManual(
+                                rawNik: rawNik,
+                                name: name,
+                                gender: gender,
+                                dob: dob,
+                                phone: phone,
+                                email: email,
+                                address: address,
+                                city: city,
+                              )
+                          : null,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: hasValidNik
+                              ? (isDark ? const Color(0xFF1E3A2F) : const Color(0xFFE8F5EE))
+                              : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          _isSyncingSatusehat
+                              ? 'Menyinkronkan...'
+                              : (hasValidNik ? 'Hubungkan Sandbox' : 'Menunggu NIK'),
+                          style: GoogleFonts.poppins(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: hasValidNik
+                                ? const Color(0xFF246B4D)
+                                : (isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8)),
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ],
       ),
     );
   }

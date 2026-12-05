@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_model.dart';
 import 'email_service.dart';
 import 'imt_calculator_service.dart';
+import 'satusehat_service.dart';
 
 class AuthResponse {
   final bool isSuccess;
@@ -723,6 +724,9 @@ class AuthService {
         'kecamatan': _currentUser!.kecamatan ?? cached?['kecamatan'] ?? '',
         'kecamatanId': _currentUser!.kecamatanId ?? cached?['kecamatanId'] ?? '',
         'alamatDetail': _currentUser!.alamatDetail ?? cached?['alamatDetail'] ?? '',
+        'satusehatIhsNumber': _currentUser!.satusehatIhsNumber ?? cached?['satusehatIhsNumber'] ?? '',
+        'satusehatStatus': _currentUser!.satusehatStatus ?? cached?['satusehatStatus'] ?? '',
+        'satusehatMessage': _currentUser!.satusehatMessage ?? cached?['satusehatMessage'] ?? '',
         'alamat': _currentUser!.address ?? cached?['alamat'] ?? cached?['address'] ?? '',
         'address': _currentUser!.address ?? cached?['address'] ?? cached?['alamat'] ?? '',
         'joined': cached?['joined'] ?? 'Bergabung sejak Juni 2026',
@@ -748,6 +752,9 @@ class AuthService {
       'kecamatan': '',
       'kecamatanId': '',
       'alamatDetail': '',
+      'satusehatIhsNumber': '',
+      'satusehatStatus': '',
+      'satusehatMessage': '',
       'alamat': '',
       'address': '',
       'joined': 'Bergabung sejak Juni 2026',
@@ -854,6 +861,15 @@ class AuthService {
     final effectiveKecamatan = kecamatan.isNotEmpty ? kecamatan : (existingProfile['kecamatan'] ?? '');
     final effectiveKecamatanId = kecamatanId.isNotEmpty ? kecamatanId : (existingProfile['kecamatanId'] ?? '');
     final effectiveAlamatDetail = alamatDetail.isNotEmpty ? alamatDetail : (existingProfile['alamatDetail'] ?? '');
+    final effectiveIhsNumber = (parsed.satusehatIhsNumber ?? '').isNotEmpty
+        ? parsed.satusehatIhsNumber!
+        : (existingProfile['satusehatIhsNumber'] ?? '');
+    final effectiveSatusehatStatus = (parsed.satusehatStatus ?? '').isNotEmpty
+        ? parsed.satusehatStatus!
+        : (existingProfile['satusehatStatus'] ?? '');
+    final effectiveSatusehatMessage = (parsed.satusehatMessage ?? '').isNotEmpty
+        ? parsed.satusehatMessage!
+        : (existingProfile['satusehatMessage'] ?? '');
 
     final bmiScoreVal = (data['bmiScore'] as num?)?.toDouble();
     final bmiCatVal = (data['bmiCategory'] as String?)?.trim();
@@ -883,6 +899,9 @@ class AuthService {
       'kecamatan': effectiveKecamatan,
       'kecamatanId': effectiveKecamatanId,
       'alamatDetail': effectiveAlamatDetail,
+      'satusehatIhsNumber': effectiveIhsNumber,
+      'satusehatStatus': effectiveSatusehatStatus,
+      'satusehatMessage': effectiveSatusehatMessage,
       'alamat': effectiveAddress,
       'address': effectiveAddress,
       'joined': (data['joined'] as String?) ?? existingProfile['joined'] ?? 'Bergabung sejak ${DateTime.now().year}',
@@ -909,6 +928,10 @@ class AuthService {
         kecamatan: effectiveKecamatan,
         kecamatanId: effectiveKecamatanId,
         alamatDetail: effectiveAlamatDetail,
+        satusehatIhsNumber: effectiveIhsNumber.isNotEmpty ? effectiveIhsNumber : _currentUser!.satusehatIhsNumber,
+        satusehatStatus: effectiveSatusehatStatus.isNotEmpty ? effectiveSatusehatStatus : _currentUser!.satusehatStatus,
+        satusehatMessage: effectiveSatusehatMessage.isNotEmpty ? effectiveSatusehatMessage : _currentUser!.satusehatMessage,
+        satusehatSyncedAt: parsed.satusehatSyncedAt ?? _currentUser!.satusehatSyncedAt,
         avatarUrl: photoUrl,
         photoPath: photoUrl,
         bmiScore: bmiScoreVal ?? _currentUser!.bmiScore,
@@ -941,6 +964,10 @@ class AuthService {
     String? kecamatan,
     String? kecamatanId,
     String? alamatDetail,
+    String? satusehatIhsNumber,
+    String? satusehatStatus,
+    String? satusehatMessage,
+    DateTime? satusehatSyncedAt,
     String? avatar,
     String? photoPath,
     String? joined,
@@ -985,6 +1012,15 @@ class AuthService {
     final effectiveKecamatan = kecamatan ?? current['kecamatan'] ?? '';
     final effectiveKecamatanId = kecamatanId ?? current['kecamatanId'] ?? '';
     final effectiveAlamatDetail = alamatDetail ?? current['alamatDetail'] ?? '';
+    final previousNik = (current['nik'] ?? '').trim();
+    final nextNik = nik != null ? nik.trim() : previousNik;
+    final nikChanged = nextNik.isNotEmpty && previousNik.isNotEmpty && nextNik != previousNik;
+    final effectiveIhsNumber = satusehatIhsNumber ??
+        (nikChanged ? '' : (current['satusehatIhsNumber'] ?? ''));
+    final effectiveSatusehatStatus = satusehatStatus ??
+        (nikChanged ? 'pending' : (current['satusehatStatus'] ?? ''));
+    final effectiveSatusehatMessage = satusehatMessage ??
+        (nikChanged ? 'NIK berubah, menunggu sinkronisasi SATUSEHAT.' : (current['satusehatMessage'] ?? ''));
 
     String effectiveAddress = address ?? current['alamat'] ?? current['address'] ?? '';
     if (effectiveAddress.isEmpty &&
@@ -1012,6 +1048,9 @@ class AuthService {
       'kecamatan': effectiveKecamatan,
       'kecamatanId': effectiveKecamatanId,
       'alamatDetail': effectiveAlamatDetail,
+      'satusehatIhsNumber': effectiveIhsNumber,
+      'satusehatStatus': effectiveSatusehatStatus,
+      'satusehatMessage': effectiveSatusehatMessage,
       'alamat': effectiveAddress,
       'address': effectiveAddress,
       'joined': joined ?? current['joined'] ?? 'Bergabung sejak Juni 2026',
@@ -1046,6 +1085,10 @@ class AuthService {
         kecamatan: effectiveKecamatan,
         kecamatanId: effectiveKecamatanId,
         alamatDetail: effectiveAlamatDetail,
+        satusehatIhsNumber: effectiveIhsNumber.isNotEmpty ? effectiveIhsNumber : null,
+        satusehatStatus: effectiveSatusehatStatus.isNotEmpty ? effectiveSatusehatStatus : null,
+        satusehatMessage: effectiveSatusehatMessage.isNotEmpty ? effectiveSatusehatMessage : null,
+        satusehatSyncedAt: satusehatSyncedAt ?? _currentUser!.satusehatSyncedAt,
         avatarUrl: updatedMap['avatar'],
         photoPath: updatedMap['photo_path'],
         isBiodataComplete: isGatedComplete,
@@ -1087,6 +1130,13 @@ class AuthService {
           'kecamatan': effectiveKecamatan,
           'kecamatanId': effectiveKecamatanId,
           'alamatDetail': effectiveAlamatDetail,
+          if (effectiveIhsNumber.isNotEmpty)
+            'satusehatIhsNumber': effectiveIhsNumber
+          else if (nikChanged)
+            'satusehatIhsNumber': '',
+          if (effectiveSatusehatStatus.isNotEmpty) 'satusehatStatus': effectiveSatusehatStatus,
+          if (effectiveSatusehatMessage.isNotEmpty) 'satusehatMessage': effectiveSatusehatMessage,
+          if (satusehatSyncedAt != null) 'satusehatSyncedAt': Timestamp.fromDate(satusehatSyncedAt),
           'isBiodataComplete': isGatedComplete,
           'updatedAt': FieldValue.serverTimestamp(),
         };
@@ -1116,6 +1166,45 @@ class AuthService {
 
     // Notify listeners for real-time reactivity
     profileUpdateNotifier.value++;
+  }
+
+  /// Menyinkronkan NIK pasien ke backend SATUSEHAT Sandbox (`GET` lalu `POST /Patient`)
+  /// dan menyimpan `satusehatIhsNumber` + statusnya ke profil lokal & Firestore `users/{uid}`.
+  Future<SatuSehatSyncResult> syncPatientNikToSatusehat({
+    required String userId,
+    required String nik,
+    required String name,
+    required String gender,
+    required String dob,
+    String? phone,
+    String? email,
+    String? address,
+    String? city,
+  }) async {
+    final result = await SatuSehatService.instance.syncPatientByNik(
+      nik: nik,
+      name: name,
+      gender: gender,
+      dob: dob,
+      phone: phone,
+      email: email,
+      address: address,
+      city: city,
+    );
+
+    try {
+      await updateUserProfile(
+        userId: userId,
+        satusehatIhsNumber: result.ihsNumber ?? '',
+        satusehatStatus: result.status,
+        satusehatMessage: result.message,
+        satusehatSyncedAt: result.success ? DateTime.now() : null,
+      );
+    } catch (e) {
+      debugPrint('[AuthService] Notice menyimpan status SATUSEHAT: $e');
+    }
+
+    return result;
   }
 
   /// Memeriksa apakah keempat data wajib profil (NIK 16 digit, Tanggal Lahir, Jenis Kelamin, Nomor Telepon) lengkap.
